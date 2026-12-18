@@ -396,19 +396,196 @@ function TimelineDot({ type }) {
   );
 }
 
+/* ─── Daily monitoring: one entry per calendar day of the tour ─── */
+function dayKey(date) {
+  const d = new Date(date);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function formatDayLabel(date, long = false) {
+  const label = new Date(date).toLocaleDateString('fr-FR', long
+    ? { weekday: 'long', day: 'numeric', month: 'long' }
+    : { weekday: 'short', day: 'numeric', month: 'short' });
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
+function formatTime(date) {
+  return new Date(date).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+}
+
+function formatDT(value) {
+  return `${Number(value || 0).toFixed(3)} DT`;
+}
+
+// Day 1 is the day the commercial confirmed the bon de sortie. The tour ends on
+// the declared end, the closing date, or today while still on the road. Days
+// without any sale are kept: an empty day is exactly what monitoring must show.
+function buildDays(livraison, salesLog) {
+  if (!livraison.confirmed_by_commercial_at) return [];
+
+  const logs = [...(salesLog || [])].sort((a, b) => new Date(a.logged_at) - new Date(b.logged_at));
+  const end = livraison.end_declared_at || livraison.closed_at || new Date().toISOString();
+  const bounds = [livraison.confirmed_by_commercial_at, end, ...logs.map((e) => e.logged_at)].map((d) => new Date(d).getTime());
+  const first = new Date(Math.min(...bounds));
+  const last = new Date(Math.max(...bounds));
+  first.setHours(0, 0, 0, 0);
+  last.setHours(0, 0, 0, 0);
+
+  const price = Object.fromEntries((livraison.items || []).map((i) => [i.product_id, Number(i.prix_ttc || 0)]));
+  const logsByDay = {};
+  for (const entry of logs) (logsByDay[dayKey(entry.logged_at)] ||= []).push(entry);
+
+  const todayKey = dayKey(new Date());
+  const cumulative = {};
+  let cumulativeCA = 0;
+  let cumulativeUnits = 0;
+  const days = [];
+  for (let d = new Date(first), number = 1; d <= last; d.setDate(d.getDate() + 1), number++) {
+    const key = dayKey(d);
+    const entries = logsByDay[key] || [];
+    const sold = {};
+    let ca = 0;
+    let units = 0;
+    for (const entry of entries) {
+      sold[entry.product_id] = (sold[entry.product_id] || 0) + entry.delta;
+      cumulative[entry.product_id] = (cumulative[entry.product_id] || 0) + entry.delta;
+      ca += entry.delta * (price[entry.product_id] || 0);
+      units += entry.delta;
+    }
+    cumulativeCA += ca;
+    cumulativeUnits += units;
+    days.push({
+      key,
+      number,
+      date: new Date(d),
+      isToday: key === todayKey,
+      entries,
+      sold,
+      ca,
+      units,
+      cumulative: { ...cumulative },
+      cumulativeCA,
+      cumulativeUnits,
+      firstAt: entries[0]?.logged_at,
+      lastAt: entries[entries.length - 1]?.logged_at,
+    });
+  }
+  return days;
+}
+
+/* ─── Day selector: "Tout" then one chip per day ─── */
+function DayStrip({ days, selected, onSelect, totalCA }) {
+  const stripRef = useRef(null);
+  const maxCA = Math.max(0, ...days.map((d) => d.ca));
+  const options = ['all', ...days.map((d) => d.key)];
+
+  // Bring the selected chip into view without scrolling the page
+  useEffect(() => {
+    const strip = stripRef.current;
+    const chip = strip?.querySelector('[aria-selected="true"]');
+    if (strip && chip) strip.scrollLeft = chip.offsetLeft - strip.clientWidth / 2 + chip.clientWidth / 2;
+  }, [selected]);
+
+  function handleKeyDown(e) {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    e.preventDefault();
+    const next = options.indexOf(selected) + (e.key === 'ArrowRight' ? 1 : -1);
+    if (next >= 0 && next < options.length) {
+      onSelect(options[next]);
+      stripRef.current?.querySelectorAll('[role="tab"]')[next]?.focus();
+    }
+  }
+
+  return (
+    <div className="dist-days" role="tablist" aria-label="Suivi journalier" ref={stripRef} onKeyDown={handleKeyDown}>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={selected === 'all'}
+        tabIndex={selected === 'all' ? 0 : -1}
+        className={`dist-day-chip all${selected === 'all' ? ' active' : ''}`}
+        onClick={() => onSelect('all')}
+      >
+        <span className="dist-day-name">Tout</span>
+        <span className="dist-day-date">{days.length} jour{days.length !== 1 ? 's' : ''}</span>
+        <span className="dist-day-ca">{formatDT(totalCA)}</span>
+      </button>
+      {days.map((d) => {
+        const active = selected === d.key;
+        const idle = d.entries.length === 0;
+        return (
+          <button
+            key={d.key}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            tabIndex={active ? 0 : -1}
+            className={`dist-day-chip${active ? ' active' : ''}${idle ? ' idle' : ''}`}
+            onClick={() => onSelect(d.key)}
+          >
+            <span className="dist-day-name">
+              Jour {d.number}
+              {d.isToday && <span className="dist-day-today">Aujourd'hui</span>}
+            </span>
+            <span className="dist-day-date">{formatDayLabel(d.date)}</span>
+            <span className="dist-day-ca">{idle ? 'Aucune vente' : formatDT(d.ca)}</span>
+            <span className="dist-day-bar" aria-hidden="true">
+              <span style={{ width: `${maxCA > 0 ? Math.max(0, (d.ca / maxCA) * 100) : 0}%` }} />
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /* ─── Detail panel full view ─── */
 function DetailPanel({ dossier, onBack }) {
   const { livraison, sales_log, financials } = dossier;
   const items = livraison.items || [];
   const avatar = getAvatar(livraison.commercial_name);
 
+  const timeline = useMemo(() => buildTimeline(livraison, sales_log), [livraison, sales_log]);
+  const days = useMemo(() => buildDays(livraison, sales_log), [livraison, sales_log]);
+
+  // A tour still on the road opens on its latest day, others on the whole tour
+  const [selectedDay, setSelectedDay] = useState(() => (
+    livraison.status === 'EN_COURS' && days.length > 0 ? days[days.length - 1].key : 'all'
+  ));
+  const day = days.find((d) => d.key === selectedDay) || null;
+
   const totalCharged = items.reduce((s, i) => s + Number(i.qte_chargee || 0), 0);
   const totalSold    = items.reduce((s, i) => s + Number(i.qte_vendue  || 0), 0);
-  const totalRem     = totalCharged - totalSold;
-  const pct = totalCharged > 0 ? Math.round((totalSold / totalCharged) * 100) : 0;
+  const soldShown    = day ? day.cumulativeUnits : totalSold;
+  const totalRem     = totalCharged - soldShown;
+  const pct = totalCharged > 0 ? Math.round((soldShown / totalCharged) * 100) : 0;
   const sellColor = getSellThroughColor(pct);
 
-  const timeline = useMemo(() => buildTimeline(livraison, sales_log), [livraison, sales_log]);
+  // Sales recorded before the journal existed have no time, so they belong to no day
+  const loggedUnits = (sales_log || []).reduce((s, e) => s + e.delta, 0);
+  const unloggedUnits = totalSold - loggedUnits;
+
+  const productRows = items.map((item) => {
+    const charged = Number(item.qte_chargee || 0);
+    const price = Number(item.prix_ttc || 0);
+    const sold = day ? (day.cumulative[item.product_id] || 0) : Number(item.qte_vendue || 0);
+    const soldToday = day ? (day.sold[item.product_id] || 0) : null;
+    const rowPct = charged > 0 ? Math.round((sold / charged) * 100) : 0;
+    return {
+      item,
+      charged,
+      sold,
+      soldToday,
+      rem: charged - sold,
+      pct: rowPct,
+      ca: (day ? soldToday * price : sold * price).toFixed(3),
+      barColor: getSellThroughColor(rowPct),
+    };
+  });
+
+  const shownTimeline = day ? timeline.filter((ev) => dayKey(ev.date) === day.key) : timeline;
+  const shownLog = day ? day.entries : (sales_log || []);
+  const logNumber = new Map((sales_log || []).map((entry, idx) => [entry.id, idx + 1]));
 
   return (
     <div className="dist-fade-in">
@@ -444,35 +621,91 @@ function DetailPanel({ dossier, onBack }) {
         </div>
       </div>
 
+      {/* ── Daily monitoring ── */}
+      {days.length > 0 && (
+        <div className="dist-days-wrap">
+          <div className="dist-days-title">Suivi journalier</div>
+          <DayStrip days={days} selected={selectedDay} onSelect={setSelectedDay} totalCA={financials?.ca_total} />
+          {day && (
+            <div className="dist-day-summary">
+              <strong>Jour {day.number} — {formatDayLabel(day.date, true)}</strong>
+              {day.entries.length > 0 ? (
+                <>
+                  <span>{day.entries.length} déclaration{day.entries.length !== 1 ? 's' : ''}</span>
+                  <span>
+                    {day.firstAt === day.lastAt
+                      ? `Activité à ${formatTime(day.firstAt)}`
+                      : `Activité de ${formatTime(day.firstAt)} à ${formatTime(day.lastAt)}`}
+                  </span>
+                </>
+              ) : (
+                <span className="dist-day-summary-idle">Aucune vente déclarée ce jour</span>
+              )}
+            </div>
+          )}
+          {unloggedUnits !== 0 && (
+            <div className="dist-day-note">
+              {unloggedUnits} unité{Math.abs(unloggedUnits) !== 1 ? 's' : ''} vendue{Math.abs(unloggedUnits) !== 1 ? 's' : ''} sans horodatage :
+              comptée{Math.abs(unloggedUnits) !== 1 ? 's' : ''} dans « Tout », mais dans aucun jour.
+            </div>
+          )}
+        </div>
+      )}
+
       {/* ── KPI row ── */}
-      <div className="dist-kpi-grid">
-        <div className="dist-kpi-cell">
-          <div className="dist-kpi-cell-label">Chargé</div>
-          <div className="dist-kpi-cell-value">{totalCharged}</div>
-        </div>
-        <div className="dist-kpi-cell">
-          <div className="dist-kpi-cell-label">Vendu</div>
-          <div className="dist-kpi-cell-value green">{totalSold}</div>
-        </div>
-        <div className="dist-kpi-cell">
-          <div className="dist-kpi-cell-label">Restant</div>
-          <div className="dist-kpi-cell-value orange">{totalRem}</div>
-        </div>
-        <div className="dist-kpi-cell">
-          <div className="dist-kpi-cell-label">CA Total</div>
-          <div className="dist-kpi-cell-value blue">
-            {Number(financials?.ca_total || 0).toFixed(3)} DT
+      {day ? (
+        <div className="dist-kpi-grid">
+          <div className="dist-kpi-cell">
+            <div className="dist-kpi-cell-label">CA du jour</div>
+            <div className="dist-kpi-cell-value blue">{formatDT(day.ca)}</div>
+          </div>
+          <div className="dist-kpi-cell">
+            <div className="dist-kpi-cell-label">Vendu ce jour</div>
+            <div className="dist-kpi-cell-value green">{day.units}</div>
+          </div>
+          <div className="dist-kpi-cell">
+            <div className="dist-kpi-cell-label">Déclarations</div>
+            <div className="dist-kpi-cell-value purple">{day.entries.length}</div>
+          </div>
+          <div className="dist-kpi-cell">
+            <div className="dist-kpi-cell-label">CA cumulé</div>
+            <div className="dist-kpi-cell-value">{formatDT(day.cumulativeCA)}</div>
+          </div>
+          <div className="dist-kpi-cell">
+            <div className="dist-kpi-cell-label">Restant fin de jour</div>
+            <div className="dist-kpi-cell-value orange">{totalRem}</div>
           </div>
         </div>
-        <div className="dist-kpi-cell">
-          <div className="dist-kpi-cell-label">Déclarations</div>
-          <div className="dist-kpi-cell-value purple">{(sales_log || []).length}</div>
+      ) : (
+        <div className="dist-kpi-grid">
+          <div className="dist-kpi-cell">
+            <div className="dist-kpi-cell-label">Chargé</div>
+            <div className="dist-kpi-cell-value">{totalCharged}</div>
+          </div>
+          <div className="dist-kpi-cell">
+            <div className="dist-kpi-cell-label">Vendu</div>
+            <div className="dist-kpi-cell-value green">{totalSold}</div>
+          </div>
+          <div className="dist-kpi-cell">
+            <div className="dist-kpi-cell-label">Restant</div>
+            <div className="dist-kpi-cell-value orange">{totalRem}</div>
+          </div>
+          <div className="dist-kpi-cell">
+            <div className="dist-kpi-cell-label">CA Total</div>
+            <div className="dist-kpi-cell-value blue">
+              {Number(financials?.ca_total || 0).toFixed(3)} DT
+            </div>
+          </div>
+          <div className="dist-kpi-cell">
+            <div className="dist-kpi-cell-label">Déclarations</div>
+            <div className="dist-kpi-cell-value purple">{(sales_log || []).length}</div>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* ── Sell-through bar ── */}
       <div className="dist-sell-through-banner">
-        <span className="dist-sell-through-label">Taux de vente</span>
+        <span className="dist-sell-through-label">{day ? 'Taux de vente fin de jour' : 'Taux de vente'}</span>
         <div className="dist-sell-through-track">
           <div
             className="dist-sell-through-fill"
@@ -487,7 +720,7 @@ function DetailPanel({ dossier, onBack }) {
         <div className="dist-section">
           <div className="dist-section-header">
             <div className="dist-section-icon green"><IconBox /></div>
-            <span className="dist-section-title">Produits distribués</span>
+            <span className="dist-section-title">{day ? `Produits — Jour ${day.number}` : 'Produits distribués'}</span>
             <span className="dist-section-count">{items.length} produit{items.length !== 1 ? 's' : ''}</span>
           </div>
 
@@ -498,85 +731,86 @@ function DetailPanel({ dossier, onBack }) {
                 <tr>
                   <th>Produit</th>
                   <th className="right">Chargé</th>
-                  <th className="right">Vendu</th>
+                  {day && <th className="right">Ce jour</th>}
+                  <th className="right">{day ? 'Cumul' : 'Vendu'}</th>
                   <th className="right">Restant</th>
-                  <th className="right">CA</th>
+                  <th className="right">{day ? 'CA du jour' : 'CA'}</th>
                   <th className="right">%</th>
                 </tr>
               </thead>
               <tbody>
-                {items.map((item) => {
-                  const charged = Number(item.qte_chargee || 0);
-                  const sold    = Number(item.qte_vendue  || 0);
-                  const rem     = charged - sold;
-                  const pct     = charged > 0 ? Math.round((sold / charged) * 100) : 0;
-                  const ca      = (sold * Number(item.prix_ttc || 0)).toFixed(3);
-                  const barColor = getSellThroughColor(pct);
-                  return (
-                    <tr key={item.id || item.product_id}>
-                      <td>
-                        <div className="dist-prod-name">{item.product_name}</div>
-                        {item.category && <div className="dist-prod-cat">{item.category}</div>}
-                        <div className="dist-prod-bar">
-                          <div className="dist-prod-bar-fill" style={{ width: `${pct}%`, background: barColor }} />
-                        </div>
-                      </td>
-                      <td className="td-right td-mono">{charged}</td>
-                      <td className="td-right td-mono td-green">{sold}</td>
-                      <td className={`td-right td-mono ${rem > 0 ? 'td-orange' : 'td-muted'}`}>{rem}</td>
-                      <td className="td-right td-mono td-blue">{ca} DT</td>
-                      <td className="td-right td-mono" style={{ color: barColor }}>{pct}%</td>
-                    </tr>
-                  );
-                })}
+                {productRows.map((row) => (
+                  <tr key={row.item.id || row.item.product_id} className={day && row.soldToday === 0 ? 'dist-row-idle' : undefined}>
+                    <td>
+                      <div className="dist-prod-name">{row.item.product_name}</div>
+                      {row.item.category && <div className="dist-prod-cat">{row.item.category}</div>}
+                      <div className="dist-prod-bar">
+                        <div className="dist-prod-bar-fill" style={{ width: `${row.pct}%`, background: row.barColor }} />
+                      </div>
+                    </td>
+                    <td className="td-right td-mono">{row.charged}</td>
+                    {day && <td className="td-right td-mono td-green">{formatDelta(row.soldToday)}</td>}
+                    <td className={`td-right td-mono ${day ? '' : 'td-green'}`}>{row.sold}</td>
+                    <td className={`td-right td-mono ${row.rem > 0 ? 'td-orange' : 'td-muted'}`}>{row.rem}</td>
+                    <td className="td-right td-mono td-blue">{row.ca} DT</td>
+                    <td className="td-right td-mono" style={{ color: row.barColor }}>{row.pct}%</td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
 
           {/* Mobile Cards View */}
           <div className="dist-mobile-prod-cards">
-            {items.map((item) => {
-              const charged = Number(item.qte_chargee || 0);
-              const sold    = Number(item.qte_vendue  || 0);
-              const rem     = charged - sold;
-              const pct     = charged > 0 ? Math.round((sold / charged) * 100) : 0;
-              const ca      = (sold * Number(item.prix_ttc || 0)).toFixed(3);
-              const barColor = getSellThroughColor(pct);
-              return (
-                <div key={item.id || item.product_id} className="dist-mp-card">
-                  <div className="dist-mp-top">
-                    <div>
-                      <div className="dist-mp-name">{item.product_name}</div>
-                      {item.category && <div className="dist-mp-cat">{item.category}</div>}
-                    </div>
-                    <span className="dist-mp-pct-badge" style={{ color: barColor, background: `${barColor}15` }}>
-                      {pct}%
-                    </span>
+            {productRows.map((row) => (
+              <div key={row.item.id || row.item.product_id} className={`dist-mp-card${day && row.soldToday === 0 ? ' dist-row-idle' : ''}`}>
+                <div className="dist-mp-top">
+                  <div>
+                    <div className="dist-mp-name">{row.item.product_name}</div>
+                    {row.item.category && <div className="dist-mp-cat">{row.item.category}</div>}
                   </div>
-                  <div className="dist-mp-bar">
-                    <div className="dist-mp-bar-fill" style={{ width: `${pct}%`, background: barColor }} />
+                  <span className="dist-mp-pct-badge" style={{ color: row.barColor, background: `${row.barColor}15` }}>
+                    {row.pct}%
+                  </span>
+                </div>
+                <div className="dist-mp-bar">
+                  <div className="dist-mp-bar-fill" style={{ width: `${row.pct}%`, background: row.barColor }} />
+                </div>
+                <div className="dist-mp-stats">
+                  {day ? (
+                    <>
+                      <div className="dist-mp-stat">
+                        <span className="lbl">Ce jour</span>
+                        <span className="val green">{formatDelta(row.soldToday)}</span>
+                      </div>
+                      <div className="dist-mp-stat">
+                        <span className="lbl">Cumul</span>
+                        <span className="val">{row.sold}</span>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="dist-mp-stat">
+                        <span className="lbl">Chargé</span>
+                        <span className="val">{row.charged}</span>
+                      </div>
+                      <div className="dist-mp-stat">
+                        <span className="lbl">Vendu</span>
+                        <span className="val green">{row.sold}</span>
+                      </div>
+                    </>
+                  )}
+                  <div className="dist-mp-stat">
+                    <span className="lbl">Restant</span>
+                    <span className="val orange">{row.rem}</span>
                   </div>
-                  <div className="dist-mp-stats">
-                    <div className="dist-mp-stat">
-                      <span className="lbl">Chargé</span>
-                      <span className="val">{charged}</span>
-                    </div>
-                    <div className="dist-mp-stat">
-                      <span className="lbl">Vendu</span>
-                      <span className="val green">{sold}</span>
-                    </div>
-                    <div className="dist-mp-stat">
-                      <span className="lbl">Restant</span>
-                      <span className="val orange">{rem}</span>
-                    </div>
-                    <div className="dist-mp-stat">
-                      <span className="lbl">CA</span>
-                      <span className="val blue">{ca} DT</span>
-                    </div>
+                  <div className="dist-mp-stat">
+                    <span className="lbl">{day ? 'CA jour' : 'CA'}</span>
+                    <span className="val blue">{row.ca} DT</span>
                   </div>
                 </div>
-              );
-            })}
+              </div>
+            ))}
           </div>
         </div>
 
@@ -584,11 +818,11 @@ function DetailPanel({ dossier, onBack }) {
         <div className="dist-section">
           <div className="dist-section-header">
             <div className="dist-section-icon blue"><IconTimeline /></div>
-            <span className="dist-section-title">Chronologie</span>
-            <span className="dist-section-count">{timeline.length} événement{timeline.length !== 1 ? 's' : ''}</span>
+            <span className="dist-section-title">{day ? `Chronologie — Jour ${day.number}` : 'Chronologie'}</span>
+            <span className="dist-section-count">{shownTimeline.length} événement{shownTimeline.length !== 1 ? 's' : ''}</span>
           </div>
           <div className="dist-timeline">
-            {timeline.map((ev, idx) => (
+            {shownTimeline.map((ev, idx) => (
               <div key={idx} className="dist-timeline-item">
                 <div className="dist-tl-dot-wrap">
                   <TimelineDot type={ev.type} />
@@ -606,25 +840,25 @@ function DetailPanel({ dossier, onBack }) {
                   ) : (
                     ev.detail && <div className="dist-tl-detail">{ev.detail}</div>
                   )}
-                  <div className="dist-tl-time">{formatDateTime(ev.date)}</div>
+                  <div className="dist-tl-time">{day ? formatTime(ev.date) : formatDateTime(ev.date)}</div>
                 </div>
               </div>
             ))}
-            {timeline.length === 0 && (
+            {shownTimeline.length === 0 && (
               <div className="dist-list-empty" style={{ padding: '24px' }}>
-                <p>Aucun événement enregistré.</p>
+                <p>{day ? 'Aucun événement ce jour.' : 'Aucun événement enregistré.'}</p>
               </div>
             )}
           </div>
         </div>
 
         {/* ── Sales declarations log ── */}
-        {(sales_log || []).length > 0 && (
+        {shownLog.length > 0 && (
           <div className="dist-section">
             <div className="dist-section-header">
               <div className="dist-section-icon purple"><IconLog /></div>
-              <span className="dist-section-title">Journal des déclarations</span>
-              <span className="dist-section-count">{sales_log.length} entrée{sales_log.length !== 1 ? 's' : ''}</span>
+              <span className="dist-section-title">{day ? `Déclarations — Jour ${day.number}` : 'Journal des déclarations'}</span>
+              <span className="dist-section-count">{shownLog.length} entrée{shownLog.length !== 1 ? 's' : ''}</span>
             </div>
 
             {/* Desktop Table */}
@@ -639,16 +873,16 @@ function DetailPanel({ dossier, onBack }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {sales_log.map((entry, idx) => (
+                  {shownLog.map((entry) => (
                     <tr key={entry.id}>
-                      <td className="dist-log-seq">#{idx + 1}</td>
+                      <td className="dist-log-seq">#{logNumber.get(entry.id)}</td>
                       <td className="dist-log-product">{entry.product_name}</td>
                       <td>
                         <span className={entry.delta >= 0 ? 'dist-log-delta-pos' : 'dist-log-delta-neg'}>
                           {formatDelta(entry.delta)}
                         </span>
                       </td>
-                      <td className="dist-log-time">{formatDateTime(entry.logged_at)}</td>
+                      <td className="dist-log-time">{day ? formatTime(entry.logged_at) : formatDateTime(entry.logged_at)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -657,16 +891,16 @@ function DetailPanel({ dossier, onBack }) {
 
             {/* Mobile Cards / List */}
             <div className="dist-mobile-log-list">
-              {sales_log.map((entry, idx) => (
+              {shownLog.map((entry) => (
                 <div key={entry.id} className="dist-ml-item">
                   <div className="dist-ml-top">
-                    <span className="dist-ml-seq">#{idx + 1}</span>
+                    <span className="dist-ml-seq">#{logNumber.get(entry.id)}</span>
                     <span className="dist-ml-product">{entry.product_name}</span>
                     <span className={entry.delta >= 0 ? 'dist-log-delta-pos' : 'dist-log-delta-neg'}>
                       {formatDelta(entry.delta)}
                     </span>
                   </div>
-                  <div className="dist-ml-time">{formatDateTime(entry.logged_at)}</div>
+                  <div className="dist-ml-time">{day ? formatTime(entry.logged_at) : formatDateTime(entry.logged_at)}</div>
                 </div>
               ))}
             </div>
@@ -980,7 +1214,7 @@ function DistributionPage() {
               {detailError}
             </div>
           ) : dossier ? (
-            <DetailPanel dossier={dossier} onBack={() => setSelectedId(null)} />
+            <DetailPanel key={dossier.livraison.id} dossier={dossier} onBack={() => setSelectedId(null)} />
           ) : null}
         </div>
       </div>
