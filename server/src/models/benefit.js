@@ -51,7 +51,7 @@ async function getGlobalBenefits({ date_from, date_to, commercial_id } = {}) {
     : `prelevement_total AS (
         SELECT COALESCE(SUM(amount), 0)::NUMERIC(12,3) AS total
         FROM prelevements
-        WHERE 1=1 ${prelevDateWhere}
+        WHERE status = 'VALIDE' ${prelevDateWhere}
       )`;
 
   // Build the ecart CTE: join through livraisons if filtering by commercial

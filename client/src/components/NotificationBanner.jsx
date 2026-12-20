@@ -6,20 +6,22 @@ import './NotificationBanner.css';
  * In-app heads-up banner for push notifications that arrive while the app is
  * open (Android hides the system tray banner in the foreground). Slides down
  * from the top, auto-dismisses, and is tappable to open the target screen.
+ * Several at once are shown one after the other, none is skipped.
  * Driven by the 'rightway:notification' window event (see lib/nativePush.js).
  */
 export default function NotificationBanner() {
-  const [item, setItem] = useState(null); // { title, body, url }
+  const [queue, setQueue] = useState([]); // [{ key, title, body, url }], first one shown
   const [leaving, setLeaving] = useState(false);
-  const hideTimer = useRef(null);
+  const nextKey = useRef(0);
   const removeTimer = useRef(null);
   const navigate = useNavigate();
+  const item = queue[0];
 
   const dismiss = useCallback(() => {
     setLeaving(true);
     clearTimeout(removeTimer.current);
     removeTimer.current = setTimeout(() => {
-      setItem(null);
+      setQueue((prev) => prev.slice(1));
       setLeaving(false);
     }, 260);
   }, []);
@@ -27,22 +29,26 @@ export default function NotificationBanner() {
   useEffect(() => {
     const onNotif = (e) => {
       const detail = e.detail || {};
-      setLeaving(false);
-      setItem({
+      setQueue((prev) => [...prev, {
+        key: nextKey.current++,
         title: detail.title || 'Right Way',
         body: detail.body || '',
         url: detail.url || '/',
-      });
-      clearTimeout(hideTimer.current);
-      hideTimer.current = setTimeout(() => dismiss(), 5000);
+      }]);
     };
     window.addEventListener('rightway:notification', onNotif);
     return () => {
       window.removeEventListener('rightway:notification', onNotif);
-      clearTimeout(hideTimer.current);
       clearTimeout(removeTimer.current);
     };
-  }, [dismiss]);
+  }, []);
+
+  // Each banner gets its own time on screen, shorter when others are waiting
+  useEffect(() => {
+    if (!item) return;
+    const timer = setTimeout(dismiss, queue.length > 1 ? 3000 : 5000);
+    return () => clearTimeout(timer);
+  }, [item?.key, dismiss]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!item) return null;
 
@@ -55,7 +61,7 @@ export default function NotificationBanner() {
   }
 
   return (
-    <div className={`notif-banner ${leaving ? 'notif-banner-leaving' : ''}`} role="alert">
+    <div key={item.key} className={`notif-banner ${leaving ? 'notif-banner-leaving' : ''}`} role="alert">
       <button className="notif-banner-inner" onClick={handleClick}>
         <span className="notif-banner-icon" aria-hidden="true">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -64,7 +70,9 @@ export default function NotificationBanner() {
           </svg>
         </span>
         <span className="notif-banner-text">
-          <span className="notif-banner-title">{item.title}</span>
+          <span className="notif-banner-title">
+            {item.title}{queue.length > 1 && ` (+${queue.length - 1})`}
+          </span>
           {item.body && <span className="notif-banner-body">{item.body}</span>}
         </span>
       </button>

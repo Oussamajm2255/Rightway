@@ -72,9 +72,10 @@ async function deleteCategory(id) {
 // EXPENSES
 // ═══════════════════════════════════════════════
 
+// limit: null returns every matching row
 async function findAllPrelevements({ page = 1, limit = 20, category_id, commercial_id, date_from, date_to, search } = {}) {
   let query = `
-    SELECT p.*, c.name AS category_name, pc.name AS parent_category_name,
+    SELECT p.*, TO_CHAR(p.expense_date, 'YYYY-MM-DD') AS expense_day, c.name AS category_name, pc.name AS parent_category_name,
            u.full_name AS declared_by_name, uc.full_name AS commercial_name
     FROM prelevements p
     JOIN prelevement_categories c ON p.category_id = c.id
@@ -113,18 +114,39 @@ async function findAllPrelevements({ page = 1, limit = 20, category_id, commerci
   // which silently left `total` stuck at 0 for every request).
   const countQuery = query.replace(
     /SELECT[\s\S]*?FROM/,
-    'SELECT COUNT(*)::int AS total FROM'
+    `SELECT COUNT(*)::int AS total,
+            COALESCE(SUM(p.amount) FILTER (WHERE p.status = 'VALIDE'), 0)::float AS valide,
+            COALESCE(SUM(p.amount) FILTER (WHERE p.status = 'EN_ATTENTE'), 0)::float AS en_attente,
+            COALESCE(SUM(p.amount) FILTER (WHERE p.status = 'REJETE'), 0)::float AS rejete,
+            COUNT(*) FILTER (WHERE p.status = 'VALIDE')::int AS valide_count,
+            COUNT(*) FILTER (WHERE p.status = 'EN_ATTENTE')::int AS en_attente_count,
+            COUNT(*) FILTER (WHERE p.status = 'REJETE')::int AS rejete_count
+     FROM`
   );
-  const { rows: countRows } = await pool.query(countQuery, params);
-  const total = countRows[0]?.total || 0;
+  const { rows: [{ total, ...totals }] } = await pool.query(countQuery, params);
 
-  // Paginate
-  const offset = (page - 1) * limit;
-  query += ` ORDER BY p.expense_date DESC, p.declared_at DESC LIMIT $${idx++} OFFSET $${idx++}`;
-  params.push(limit, offset);
+  query += ' ORDER BY p.expense_date DESC, p.declared_at DESC';
+  if (limit) {
+    query += ` LIMIT $${idx++} OFFSET $${idx++}`;
+    params.push(limit, (page - 1) * limit);
+  }
 
   const { rows } = await pool.query(query, params);
-  return { expenses: rows, total, page, limit };
+  return { expenses: rows.map(unescapeTexts), total, totals, page, limit };
+}
+
+// Form inputs are stored HTML-escaped ("01&#x2F;12"); show what was typed
+const ENTITIES = { '&#x2F;': '/', '&#x27;': "'", '&quot;': '"', '&lt;': '<', '&gt;': '>', '&#x5C;': '\\', '&#96;': '`', '&amp;': '&' };
+
+function unescapeTexts(row) {
+  const decode = (text) => text && text.replace(/&(?:#x2F|#x27|quot|lt|gt|#x5C|#96|amp);/g, (entity) => ENTITIES[entity]);
+  return {
+    ...row,
+    description: decode(row.description),
+    reference: decode(row.reference),
+    category_name: decode(row.category_name),
+    parent_category_name: decode(row.parent_category_name),
+  };
 }
 
 async function findPrelevementById(id) {

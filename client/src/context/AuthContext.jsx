@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { apiPost, apiGet } from '../lib/api';
+import { apiPost, apiGet, refreshTokens } from '../lib/api';
 import { unregisterNativePush } from '../lib/nativePush';
 import {
   setTokens,
@@ -15,7 +15,6 @@ const AuthContext = createContext(null);
 const TOKEN_KEY = 'rightway_token';
 const USER_KEY = 'rightway_user';
 const EXPIRES_AT_KEY = 'rightway_expires_at';
-const SESSION_DURATION = 8 * 60 * 60 * 1000; // 8 hours in ms
 const WARNING_BEFORE = 5 * 60 * 1000; // 5 minutes before expiry
 
 // ── Sync localStorage mirror read for initial render ──
@@ -73,29 +72,24 @@ export function AuthProvider({ children }) {
   }, [executeLogout]);
 
   const refreshSession = useCallback(async () => {
-    try {
-      // Try refresh-token rotation first (for "Keep me signed in" flow)
-      const rt = await getRefreshToken();
-      if (rt) {
-        const data = await apiPost('/auth/refresh', { refreshToken: rt });
-        await setTokens(data.token, data.refreshToken);
-        const expiresAt = Date.now() + SESSION_DURATION;
-        localStorage.setItem(EXPIRES_AT_KEY, String(expiresAt));
-        setToken(data.token);
-        setShowExpiryModal(false);
-        return true;
-      }
+    if (await isRefreshTokenAvailable()) {
+      const result = await refreshTokens();
+      if (result === 'expired') executeLogout();
+      if (result !== 'ok') return false;
+      setToken(localStorage.getItem(TOKEN_KEY));
+      setShowExpiryModal(false);
+      return true;
+    }
 
-      // Fallback: legacy JWT extension (within 5-min window)
+    // Without "Rester connecté": extend the current token (last 5 minutes only)
+    try {
       const data = await apiPost('/auth/refresh', {});
       await setTokens(data.token, null);
-      const expiresAt = Date.now() + SESSION_DURATION;
-      localStorage.setItem(EXPIRES_AT_KEY, String(expiresAt));
       setToken(data.token);
       setShowExpiryModal(false);
       return true;
-    } catch {
-      executeLogout();
+    } catch (err) {
+      if (err.status) executeLogout();
       return false;
     }
   }, [executeLogout]);
@@ -108,13 +102,24 @@ export function AuthProvider({ children }) {
       deviceName: getDeviceName(),
       deviceId: getDeviceId(),
     });
+    await clearTokens(); // drop any session left by a previous user
     await setTokens(data.token, data.refreshToken || null);
     localStorage.setItem(USER_KEY, JSON.stringify(data.user));
-    const expiresAt = Date.now() + SESSION_DURATION;
-    localStorage.setItem(EXPIRES_AT_KEY, String(expiresAt));
     setToken(data.token);
     setUser(data.user);
     return data.user;
+  }, []);
+
+  // Reopen a "Rester connecté" session from the login page
+  const restoreSession = useCallback(async () => {
+    const result = await refreshTokens();
+    if (result === 'expired') await clearTokens();
+    if (result !== 'ok') return false;
+    const data = await apiGet('/auth/me');
+    localStorage.setItem(USER_KEY, JSON.stringify(data.user));
+    setToken(localStorage.getItem(TOKEN_KEY));
+    setUser(data.user);
+    return true;
   }, []);
 
   // ── Handle auth:expired custom event from api.js interceptor ──
@@ -138,8 +143,9 @@ export function AuthProvider({ children }) {
         const userData = data.user;
         localStorage.setItem(USER_KEY, JSON.stringify(userData));
         setUser(userData);
-      } catch {
-        executeLogout();
+      } catch (err) {
+        // Without network the user stays signed in with their stored profile
+        if ([401, 403, 404].includes(err.status)) executeLogout();
       } finally {
         setLoading(false);
       }
@@ -151,14 +157,17 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     if (!token) return;
 
-    const checkExpiry = () => {
+    const checkExpiry = async () => {
       const expiresAt = localStorage.getItem(EXPIRES_AT_KEY);
       if (!expiresAt) return;
 
       const remaining = Number(expiresAt) - Date.now();
-      if (remaining <= 0) {
+      if (remaining > WARNING_BEFORE) return;
+      if (await isRefreshTokenAvailable()) {
+        refreshSession(); // "Rester connecté": renewed silently
+      } else if (remaining <= 0) {
         executeLogout();
-      } else if (remaining <= WARNING_BEFORE) {
+      } else {
         setShowExpiryModal(true);
       }
     };
@@ -167,7 +176,7 @@ export function AuthProvider({ children }) {
     checkExpiry();
 
     return () => clearInterval(interval);
-  }, [token, executeLogout]);
+  }, [token, executeLogout, refreshSession]);
 
   return (
     <AuthContext.Provider value={{
@@ -184,7 +193,7 @@ export function AuthProvider({ children }) {
       cancelLogout,
       showLogoutConfirm,
       logoutSubmitting,
-      hasPersistedSession: isRefreshTokenAvailable, // async check for auto-login gate
+      restoreSession,
     }}>
       {children}
     </AuthContext.Provider>

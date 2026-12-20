@@ -1,4 +1,5 @@
 const pool = require('../db/pool');
+const ajoutModel = require('./livraisonAjout');
 const COMMISSION_RATE = 0.10;  // 10% — single source of truth
 
 /**
@@ -203,6 +204,8 @@ async function findById(id) {
     [id]
   );
   livraison.ecarts = ecarts;
+
+  livraison.ajouts = await ajoutModel.findByLivraison(id);
 
   return livraison;
 }

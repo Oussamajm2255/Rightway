@@ -405,6 +405,34 @@
   color: var(--color-text);
 }
 
+/* ===== Totals for the current filters ===== */
+.prel-totals {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-6);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface-hover);
+}
+
+.prel-totals > div {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.35;
+}
+
+.prel-totals span,
+.prel-totals small { font-size: 0.75rem; color: var(--color-text-tertiary); }
+.prel-totals strong { font-size: 0.95rem; color: var(--color-text-secondary); white-space: nowrap; }
+.prel-totals .prel-total-main strong { font-size: 1.25rem; color: var(--color-text); }
+.prel-export { margin-left: auto; }
+
+@media (max-width: 480px) {
+  .prel-totals .prel-total-main { flex: 1 1 100%; }
+  .prel-export { width: 100%; min-height: 44px; }
+}
+
 .prel-table-wrap {
   overflow-x: auto;
 }

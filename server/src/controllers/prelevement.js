@@ -1,5 +1,7 @@
 const { validationResult } = require('express-validator');
 const prelevementModel = require('../models/prelevement');
+const { generateSalaries: createMonthlySalaries } = require('../services/salaries');
+const { buildXlsx } = require('../services/xlsx');
 const { verifyPassword } = require('../utils/password');
 const pool = require('../db/pool');
 
@@ -120,20 +122,86 @@ async function assertValidCommercialId(commercial_id) {
 
 async function listPrelevements(req, res) {
   try {
-    const { page, limit, category_id, commercial_id, date_from, date_to, search } = req.query;
+    const { page, limit } = req.query;
     const result = await prelevementModel.findAllPrelevements({
       page: parseInt(page) || 1,
       limit: Math.min(parseInt(limit) || 20, 100),
-      category_id: category_id ? parseInt(category_id) : undefined,
-      commercial_id: commercial_id || undefined,
-      date_from,
-      date_to,
-      search,
+      ...listFilters(req.query),
     });
     res.json(result);
   } catch (err) {
     console.error('listPrelevements error:', err);
     res.status(500).json({ error: 'Erreur interne du serveur' });
+  }
+}
+
+function listFilters({ category_id, commercial_id, date_from, date_to, search }) {
+  return {
+    category_id: category_id ? parseInt(category_id) : undefined,
+    commercial_id: commercial_id || undefined,
+    date_from,
+    date_to,
+    search,
+  };
+}
+
+const STATUS_LABELS = { VALIDE: 'Validé', EN_ATTENTE: 'En attente', REJETE: 'Rejeté' };
+const frDate = (iso) => iso.split('-').reverse().join('/');
+
+/**
+ * Excel export of every prélèvement matching the current filters.
+ */
+async function exportPrelevements(req, res) {
+  try {
+    const filters = listFilters(req.query);
+    const { expenses, totals } = await prelevementModel.findAllPrelevements({ ...filters, limit: null });
+
+    let period = 'Toutes les dates';
+    if (filters.date_from && filters.date_to) period = `Du ${frDate(filters.date_from)} au ${frDate(filters.date_to)}`;
+    else if (filters.date_from) period = `Depuis le ${frDate(filters.date_from)}`;
+    else if (filters.date_to) period = `Jusqu'au ${frDate(filters.date_to)}`;
+
+    const file = buildXlsx({
+      sheetName: 'Prélèvements',
+      title: 'Right Way — Prélèvements',
+      subtitle: period,
+      columns: [
+        { header: 'Date', width: 12, type: 'date' },
+        { header: 'Catégorie', width: 28 },
+        { header: 'Sous-catégorie', width: 24 },
+        { header: 'Description', width: 44 },
+        { header: 'Référence', width: 24 },
+        { header: 'Commercial', width: 24 },
+        { header: 'Déclaré par', width: 22 },
+        { header: 'Statut', width: 12 },
+        { header: 'Montant (DT)', width: 15, type: 'money' },
+      ],
+      rows: expenses.map((e) => [
+        e.expense_day,
+        e.parent_category_name || e.category_name,
+        e.parent_category_name ? e.category_name : '',
+        e.description || '',
+        // The automatic references are long internal keys, of no use in a report
+        /^(SAL|REC)-/.test(e.reference || '') ? 'Automatique' : e.reference || '',
+        e.commercial_name || 'Général',
+        e.declared_by_name,
+        STATUS_LABELS[e.status],
+        Number(e.amount),
+      ]),
+      totals: [
+        { label: 'TOTAL VALIDÉ', value: totals.valide, match: { column: 'Statut', equals: STATUS_LABELS.VALIDE } },
+        ...(totals.en_attente_count > 0 ? [{ label: 'En attente (non compté)', value: totals.en_attente, match: { column: 'Statut', equals: STATUS_LABELS.EN_ATTENTE } }] : []),
+        ...(totals.rejete_count > 0 ? [{ label: 'Rejeté (non compté)', value: totals.rejete, match: { column: 'Statut', equals: STATUS_LABELS.REJETE } }] : []),
+      ],
+    });
+
+    const stamp = [filters.date_from, filters.date_to].filter(Boolean).join('_') || new Date().toISOString().slice(0, 10);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="Prelevements_${stamp.replace(/[^0-9_-]/g, '')}.xlsx"`);
+    res.send(file);
+  } catch (err) {
+    console.error('exportPrelevements error:', err);
+    res.status(500).json({ error: 'Erreur lors de la génération du fichier Excel.' });
   }
 }
 
@@ -289,62 +357,11 @@ async function getStats(req, res) {
 
 async function generateSalaries(req, res) {
   try {
-    const { rows: users } = await pool.query(`
-      SELECT id, full_name, salary_amount
-      FROM users
-      WHERE is_active = true
-        AND is_hidden = false
-        AND role IN ('COMMERCIAL', 'MAGASINIER')
-        AND remuneration_type = 'SALAIRE'
-        AND salary_amount > 0
-    `);
-
-    if (users.length === 0) {
+    const { eligible, created } = await createMonthlySalaries(new Date(), req.user.id);
+    if (eligible === 0) {
       return res.status(400).json({ error: 'Aucun utilisateur avec un salaire valide trouvé.' });
     }
-
-    let categoryId;
-    const { rows: catRows } = await pool.query(`
-      SELECT id FROM prelevement_categories WHERE name = 'Charges du personnel' LIMIT 1
-    `);
-    
-    if (catRows.length > 0) {
-      categoryId = catRows[0].id;
-    } else {
-      const { rows: newCatRows } = await pool.query(`
-        INSERT INTO prelevement_categories (name) VALUES ('Charges du personnel') RETURNING id
-      `);
-      categoryId = newCatRows[0].id;
-    }
-
-    const monthStr = new Date().toLocaleString('fr-FR', { month: 'long', year: 'numeric' });
-    let createdCount = 0;
-
-    for (const u of users) {
-      // Check if a salary for this user and month already exists to avoid duplicates
-      const { rows: existingRows } = await pool.query(`
-        SELECT id FROM prelevements 
-        WHERE declared_by = $1 
-          AND category_id = $2 
-          AND description ILIKE $3
-          AND DATE_TRUNC('month', expense_date) = DATE_TRUNC('month', CURRENT_DATE)
-      `, [req.user.id, categoryId, `%Salaire%${monthStr}%`]);
-
-      if (existingRows.length > 0) continue;
-
-      await prelevementModel.createPrelevement({
-        category_id: categoryId,
-        amount: u.salary_amount,
-        description: `Salaire ${monthStr} - ${u.full_name}`,
-        reference: `SAL-${new Date().getFullYear()}${(new Date().getMonth()+1).toString().padStart(2, '0')}-${u.id.split('-')[0]}`,
-        expense_date: new Date().toISOString().split('T')[0],
-        declared_by: req.user.id,
-        status: 'EN_ATTENTE'
-      });
-      createdCount++;
-    }
-
-    res.json({ message: `${createdCount} proposition(s) de salaire générée(s) avec succès.`, count: createdCount });
+    res.json({ message: `${created} proposition(s) de salaire générée(s) avec succès.`, count: created });
   } catch (err) {
     console.error('generateSalaries error:', err);
     res.status(500).json({ error: 'Erreur interne du serveur' });
@@ -639,6 +656,7 @@ module.exports = {
   updateCategory,
   deleteCategory,
   listPrelevements,
+  exportPrelevements,
   getPrelevement,
   createPrelevement,
   updatePrelevement,

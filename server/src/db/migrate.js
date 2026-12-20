@@ -203,7 +203,7 @@ const migrations = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_device_tokens_user ON device_tokens(user_id)`,
 
-  // Refresh tokens — long-lived tokens for "Keep me signed in" (30 days).
+  // Refresh tokens — long-lived tokens for "Rester connecté" (7 days, renewed on use).
   // Hashed with SHA-256; the raw token is only sent over HTTPS and never
   // stored server-side.  Rotation on each use with theft detection.
   `CREATE TABLE IF NOT EXISTS refresh_tokens (
@@ -220,6 +220,28 @@ const migrations = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user ON refresh_tokens(user_id)`,
   `CREATE INDEX IF NOT EXISTS idx_refresh_tokens_hash ON refresh_tokens(token_hash)`,
+
+  // Products added to a livraison on the road, once the Super Admin confirms
+  `CREATE TABLE IF NOT EXISTS livraison_ajouts (
+  id SERIAL PRIMARY KEY,
+  livraison_id UUID NOT NULL REFERENCES livraisons(id) ON DELETE CASCADE,
+  requested_by UUID NOT NULL REFERENCES users(id),
+  reason TEXT,
+  status VARCHAR(20) NOT NULL DEFAULT 'EN_ATTENTE' CHECK (status IN ('EN_ATTENTE', 'CONFIRME', 'REFUSE')),
+  requested_at TIMESTAMPTZ DEFAULT NOW(),
+  decided_by UUID REFERENCES users(id),
+  decided_at TIMESTAMPTZ,
+  decision_note TEXT
+)`,
+  `CREATE TABLE IF NOT EXISTS livraison_ajout_items (
+  id SERIAL PRIMARY KEY,
+  ajout_id INTEGER NOT NULL REFERENCES livraison_ajouts(id) ON DELETE CASCADE,
+  product_id VARCHAR(20) NOT NULL REFERENCES products(id),
+  quantity INTEGER NOT NULL CHECK (quantity > 0)
+)`,
+  `CREATE INDEX IF NOT EXISTS idx_livraison_ajouts_livraison ON livraison_ajouts(livraison_id)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_livraison_ajouts_pending ON livraison_ajouts(livraison_id) WHERE status = 'EN_ATTENTE'`,
+  `CREATE INDEX IF NOT EXISTS idx_livraison_ajout_items_ajout ON livraison_ajout_items(ajout_id)`,
 ];
 
 async function runMigrations() {

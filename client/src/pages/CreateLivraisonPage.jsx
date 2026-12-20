@@ -1,6 +1,7 @@
 import { useState, useEffect, Fragment } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { apiGet, apiPost, apiPut } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
 import { useCategoryPalette } from '../context/CategoryPaletteContext';
 import './CreateLivraisonPage.css';
 
@@ -20,17 +21,26 @@ function formatDT(value) {
   return Number(value).toFixed(3) + ' DT';
 }
 
-function CreateLivraisonPage() {
+/**
+ * Creates a livraison, edits its load after a retour à la création, or
+ * (isAdd) adds products to one already on the road.
+ */
+function CreateLivraisonPage({ isAdd = false }) {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const { id: livraisonId } = useParams();
-  const isEdit = !!livraisonId;
+  const isEdit = !!livraisonId && !isAdd;
+  // The Super Admin's own additions need nobody's confirmation
+  const needsApproval = isAdd && user?.role !== 'SUPER_ADMIN';
   const { getColor } = useCategoryPalette();
-  const [step, setStep] = useState(isEdit ? 2 : 1);
+  const [step, setStep] = useState(livraisonId ? 2 : 1);
   const [commercials, setCommercials] = useState([]);
   const [stock, setStock] = useState([]);
   const [selectedCommercial, setSelectedCommercial] = useState(null);
   const [selectedItems, setSelectedItems] = useState({});
   const [soldByProduct, setSoldByProduct] = useState({});
+  const [loadedByProduct, setLoadedByProduct] = useState({});
+  const [reason, setReason] = useState('');
   const [reference, setReference] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -72,8 +82,34 @@ function CreateLivraisonPage() {
       setReference(livraison.reference);
     }
 
+    async function loadAdd() {
+      const [{ livraison }, stockData] = await Promise.all([
+        apiGet(`/livraisons/${livraisonId}`),
+        apiGet('/stock?below_threshold=999999'),
+      ]);
+      if (livraison.status !== 'EN_COURS') {
+        throw new Error('Des produits ne peuvent être ajoutés qu\'à une livraison en cours.');
+      }
+      const loaded = Object.fromEntries(livraison.items.map((i) => [i.product_id, i]));
+      // A product already on board keeps the price it was loaded at
+      setStock(stockData.stock
+        .filter((s) => s.quantity > 0)
+        .map((s) => (loaded[s.id] ? { ...s, selling_price_ttc: loaded[s.id].prix_ttc } : s)));
+      setSelectedCommercial({
+        full_name: livraison.commercial_name,
+        vehicle_name: livraison.vehicle_name,
+        vehicle_plate: livraison.vehicle_plate,
+      });
+      setLoadedByProduct(Object.fromEntries(livraison.items.map((i) => [i.product_id, i.qte_chargee])));
+      setReference(livraison.reference);
+    }
+
     async function loadData() {
       try {
+        if (isAdd) {
+          await loadAdd();
+          return;
+        }
         if (isEdit) {
           await loadEdit();
           return;
@@ -163,6 +199,15 @@ function CreateLivraisonPage() {
     }));
     setSubmitting(true);
     try {
+      if (isAdd) {
+        await apiPost(`/livraisons/${livraisonId}/ajouts`, {
+          items: items.map((i) => ({ product_id: i.product_id, quantity: i.qte_chargee })),
+          reason,
+          password,
+        });
+        navigate(`/livraisons/${livraisonId}`);
+        return;
+      }
       if (isEdit) {
         await apiPut(`/livraisons/${livraisonId}/items`, { items, password });
         navigate(`/livraisons/${livraisonId}`);
@@ -187,8 +232,25 @@ function CreateLivraisonPage() {
   }
 
   const STEP_LABELS = ['Commercial', 'Produits', 'Aperçu', 'Confirmation'];
-  const pageTitle = isEdit ? 'Modifier le chargement' : 'Nouvelle livraison';
-  const pageSubtitle = isEdit ? `Livraison ${reference} — retour à la création` : 'Créez un bon de sortie pour un commercial';
+  let pageTitle = 'Nouvelle livraison';
+  let pageSubtitle = 'Créez un bon de sortie pour un commercial';
+  let confirmIntro = 'Vous allez créer un bon de sortie pour :';
+  let confirmNote = "Le stock ne sera déduit qu'après confirmation par le commercial.";
+  let submitLabel = 'Confirmer la charge';
+  if (isEdit) {
+    pageTitle = 'Modifier le chargement';
+    pageSubtitle = `Livraison ${reference} — retour à la création`;
+    confirmIntro = `Vous allez modifier le chargement ${reference} de :`;
+    confirmNote = 'Le stock est ajusté immédiatement selon les différences. Le commercial devra ensuite confirmer pour reprendre la livraison.';
+  } else if (isAdd) {
+    pageTitle = 'Ajouter des produits';
+    pageSubtitle = `Livraison ${reference} — en cours`;
+    confirmIntro = `Vous allez ajouter des produits à la livraison ${reference} de :`;
+    confirmNote = needsApproval
+      ? "Le Super Admin reçoit le détail de votre demande. Le stock ne sera déduit qu'après sa confirmation."
+      : 'Le stock est déduit immédiatement et le commercial est notifié.';
+    submitLabel = needsApproval ? 'Envoyer la demande' : 'Ajouter les produits';
+  }
 
   if (loadingData) {
     return (
@@ -279,6 +341,7 @@ function CreateLivraisonPage() {
           <p className="step-hint">
             Pour {selectedCommercial.full_name}. Seuls les produits avec stock disponible sont affichés.
             {isEdit && ' La quantité ne peut pas être inférieure à ce qui est déjà vendu.'}
+            {isAdd && ' Indiquez uniquement les quantités à ajouter.'}
           </p>
 
           <div className="products-grid">
@@ -300,6 +363,7 @@ function CreateLivraisonPage() {
                           Stock: {product.quantity}
                         </span>
                         {soldByProduct[product.id] > 0 && <span>Vendu: {soldByProduct[product.id]}</span>}
+                        {loadedByProduct[product.id] > 0 && <span>Déjà chargé: {loadedByProduct[product.id]}</span>}
                       </div>
                     </div>
                     <div className="ps-qty">
@@ -340,11 +404,11 @@ function CreateLivraisonPage() {
           </div>
 
           <div className="step-actions">
-            <button className="btn btn-secondary" onClick={() => (isEdit ? navigate(`/livraisons/${livraisonId}`) : setStep(1))}>
-              {isEdit ? 'Annuler' : 'Retour'}
+            <button className="btn btn-secondary" onClick={() => (livraisonId ? navigate(`/livraisons/${livraisonId}`) : setStep(1))}>
+              {livraisonId ? 'Annuler' : 'Retour'}
             </button>
             <button className="btn btn-primary" onClick={handleGoToPreview}>
-              Aperçu du Bon de Sortie
+              {isAdd ? "Aperçu de l'ajout" : 'Aperçu du Bon de Sortie'}
             </button>
           </div>
         </div>
@@ -353,7 +417,7 @@ function CreateLivraisonPage() {
       {/* STEP 3: Preview */}
       {step === 3 && (
         <div className="step-panel">
-          <h2 className="step-title">Aperçu du Bon de Sortie</h2>
+          <h2 className="step-title">{isAdd ? "Aperçu de l'ajout" : 'Aperçu du Bon de Sortie'}</h2>
           <p className="step-hint">Vérifiez les informations avant de confirmer.</p>
 
           <div className="preview-card">
@@ -482,7 +546,7 @@ function CreateLivraisonPage() {
           <div className="step-actions">
             <button className="btn btn-secondary" onClick={() => setStep(2)}>Modifier</button>
             <button className="btn btn-primary" onClick={() => setStep(4)}>
-              Confirmer la charge
+              {isAdd ? 'Continuer' : 'Confirmer la charge'}
             </button>
           </div>
         </div>
@@ -491,21 +555,31 @@ function CreateLivraisonPage() {
       {/* STEP 4: Password Confirmation */}
       {step === 4 && (
         <div className="step-panel step-confirm">
-          <h2 className="step-title">Confirmer la charge</h2>
-          <p className="step-hint">Saisissez votre mot de passe pour valider {isEdit ? 'la modification' : 'la création'}.</p>
+          <h2 className="step-title">{isAdd ? "Confirmer l'ajout" : 'Confirmer la charge'}</h2>
+          <p className="step-hint">Saisissez votre mot de passe pour valider.</p>
 
           <div className="confirm-summary">
-            <p>{isEdit ? `Vous allez modifier le chargement ${reference} de :` : 'Vous allez créer un bon de sortie pour :'}</p>
+            <p>{confirmIntro}</p>
             <p className="summary-highlight">{selectedCommercial.full_name} — {selectedCommercial.vehicle_name} ({selectedCommercial.vehicle_plate})</p>
             <p>{getSelectedProducts().length} produit(s) — Total: <strong>{formatDT(getTotal())}</strong></p>
-            <p className="confirm-note">
-              {isEdit
-                ? 'Le stock est ajusté immédiatement selon les différences. Le commercial devra ensuite confirmer pour reprendre la livraison.'
-                : "Le stock ne sera déduit qu'après confirmation par le commercial."}
-            </p>
+            <p className="confirm-note">{confirmNote}</p>
           </div>
 
           <form onSubmit={handleConfirm}>
+            {isAdd && (
+              <div className="form-group">
+                <label className="form-label" htmlFor="ajout-reason">Motif (optionnel)</label>
+                <textarea
+                  id="ajout-reason"
+                  className="form-input"
+                  rows={2}
+                  maxLength={300}
+                  placeholder="Ex: rupture chez le commercial"
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                />
+              </div>
+            )}
             <div className="form-group">
               <label className="form-label" htmlFor="create-password">Votre mot de passe</label>
               <input
@@ -521,7 +595,7 @@ function CreateLivraisonPage() {
             <div className="step-actions">
               <button type="button" className="btn btn-secondary" onClick={() => setStep(3)}>Retour</button>
               <button type="submit" className="btn btn-primary btn-lg" disabled={submitting}>
-                {submitting ? 'Enregistrement...' : 'Confirmer la charge'}
+                {submitting ? 'Enregistrement...' : submitLabel}
               </button>
             </div>
           </form>

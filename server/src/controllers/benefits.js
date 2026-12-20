@@ -1,10 +1,8 @@
 const { getGlobalBenefits, getProductBenefits, getStockValuation, getCommercialSales } = require('../models/benefit');
 const userModel = require('../models/user');
 const pdfGenerator = require('../services/pdfGenerator');
-const { signDownloadToken } = require('../utils/jwt');
 const { quarterRangeError } = require('../utils/quarterRange');
 
-const REPORT_TOKEN_SCOPE = 'report';
 const HIDDEN_SELLERS_LABEL = 'Anciens commerciaux';
 
 /**
@@ -169,10 +167,6 @@ async function getSalesStats(req, res) {
  * GET /api/benefits/report-token
  * Short-lived token so a report can open in a new tab.
  */
-function getReportToken(req, res) {
-  res.json({ token: signDownloadToken(req.user.id, REPORT_TOKEN_SCOPE) });
-}
-
 function reportFilters(query) {
   return {
     category: query.category || null,
@@ -263,4 +257,4 @@ async function downloadSalesReport(req, res) {
   }
 }
 
-module.exports = { getBenefits, getSalesStats, getReportToken, downloadBenefitsReport, downloadSalesReport, REPORT_TOKEN_SCOPE };
+module.exports = { getBenefits, getSalesStats, downloadBenefitsReport, downloadSalesReport };

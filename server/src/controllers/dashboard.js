@@ -196,11 +196,12 @@ async function superAdminDashboard(req, res) {
           COALESCE(SUM(amount), 0)::NUMERIC(12,3) AS total,
           COUNT(*)::int AS count,
           COALESCE(SUM(amount) FILTER (WHERE DATE_TRUNC('month', expense_date) = DATE_TRUNC('month', CURRENT_DATE)), 0)::NUMERIC(12,3) AS current_month
-        FROM prelevements`),
+        FROM prelevements
+        WHERE status = 'VALIDE'`),
       // Prelevement KPIs: top 3 categories
       pool.query(`SELECT c.name, COALESCE(SUM(p.amount), 0)::NUMERIC(12,3) AS total, COUNT(p.id)::int AS count
         FROM prelevement_categories c
-        JOIN prelevements p ON p.category_id = c.id
+        JOIN prelevements p ON p.category_id = c.id AND p.status = 'VALIDE'
         WHERE c.parent_id IS NULL
         GROUP BY c.id, c.name
         ORDER BY total DESC LIMIT 3`),

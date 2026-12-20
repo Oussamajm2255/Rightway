@@ -47,7 +47,6 @@ applySafeInsets();
 try {
   localStorage.removeItem('rightway_remembered_email');
   localStorage.removeItem('rightway_remembered_pass');
-  localStorage.removeItem('rightway_remember_me');
 } catch { /* localStorage unavailable (private browsing, etc.) */ }
 
 // Keep insets in sync when the viewport changes

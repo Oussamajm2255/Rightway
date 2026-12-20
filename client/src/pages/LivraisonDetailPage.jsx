@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { apiGet, apiPost, apiPut, openPdf } from '../lib/api';
 import { formatDate, formatDateTime } from '../lib/utils';
 import { useCategoryPalette } from '../context/CategoryPaletteContext';
+import LivraisonAjouts from '../components/LivraisonAjouts';
 import StatusTimeline from '../components/StatusTimeline';
 import './LivraisonsPage.css';
 
@@ -575,6 +576,12 @@ function LivraisonDetailPage() {
 
       {/* Status Timeline */}
       <StatusTimeline livraison={livraison} />
+
+      <LivraisonAjouts
+        livraison={livraison}
+        role={user?.role}
+        onUpdate={(updated, message) => { setLivraison(updated); setSuccess(message); }}
+      />
 
       {/* Commercial: En cours → Terminer button */}
       {isEnCours && isAssignedCommercial && !showTerminer && (

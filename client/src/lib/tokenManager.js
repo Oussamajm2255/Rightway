@@ -24,32 +24,28 @@ const EXPIRES_AT_KEY = 'rightway_expires_at';
 // native plugin is missing from the APK.  We load it lazily via a
 // dynamic import so the error is catchable.
 
-let _preferencesModule = null;
-let _preferencesLoadAttempted = false;
-let _preferencesAvailable = null;
+let _preferencesPromise = null;
 
-async function _getPreferences() {
-  if (_preferencesLoadAttempted) return _preferencesModule;
-  _preferencesLoadAttempted = true;
+// The promise itself is cached, so calls made while the plugin is still loading
+// wait for it instead of skipping the native store.
+function _getPreferences() {
+  _preferencesPromise ??= _loadPreferences();
+  return _preferencesPromise;
+}
 
+async function _loadPreferences() {
   // Only attempt Preferences if we're actually inside Capacitor
-  if (!window?.Capacitor?.isNativePlatform?.()) {
-    _preferencesAvailable = false;
-    return null;
-  }
+  if (!window?.Capacitor?.isNativePlatform?.()) return null;
 
   try {
     const mod = await import('@capacitor/preferences');
     // Sanity-check: probe the native bridge
     await mod.Preferences.get({ key: '__prefs_probe__' });
-    _preferencesModule = mod;
-    _preferencesAvailable = true;
     return mod;
   } catch {
     console.warn(
       '[tokenManager] Preferences plugin not in this APK build — using localStorage fallback. Rebuild APK after cap sync.'
     );
-    _preferencesAvailable = false;
     return null;
   }
 }
@@ -82,10 +78,9 @@ async function _prefRemove(key) {
 // ── Access token ──────────────────────────────────────────────────
 
 export async function setAccessToken(token) {
-  await _prefSet(ACCESS_KEY, token);
-  // Always mirror to localStorage so the API interceptor can read
-  // the token synchronously during fetch calls.
+  // localStorage first: the API reads the token from it synchronously
   localStorage.setItem('rightway_token', token);
+  await _prefSet(ACCESS_KEY, token);
 }
 
 export async function getAccessToken() {
@@ -97,14 +92,14 @@ export async function getAccessToken() {
 // ── Refresh token ─────────────────────────────────────────────────
 
 export async function setRefreshToken(token) {
-  await _prefSet(REFRESH_KEY, token);
   localStorage.setItem('rightway_refresh_token', token);
+  await _prefSet(REFRESH_KEY, token);
 }
 
+// localStorage receives every write, so it always holds the current token. The
+// native store is the backup for when Android has cleared the WebView's storage.
 export async function getRefreshToken() {
-  const prefVal = await _prefGet(REFRESH_KEY);
-  if (prefVal) return prefVal;
-  return localStorage.getItem('rightway_refresh_token');
+  return localStorage.getItem('rightway_refresh_token') || _prefGet(REFRESH_KEY);
 }
 
 export async function isRefreshTokenAvailable() {
@@ -115,19 +110,29 @@ export async function isRefreshTokenAvailable() {
 // ── Bulk operations ───────────────────────────────────────────────
 
 export async function setTokens(accessToken, refreshToken) {
+  localStorage.setItem(EXPIRES_AT_KEY, String(Date.now() + _lifetimeMs(accessToken)));
   await setAccessToken(accessToken);
   if (refreshToken) {
     await setRefreshToken(refreshToken);
   }
 }
 
+// Read from the token as a duration, so a phone with a wrong clock is fine
+function _lifetimeMs(jwt) {
+  try {
+    const { exp, iat } = JSON.parse(atob(jwt.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    return (exp - iat) * 1000;
+  } catch {
+    return 8 * 60 * 60 * 1000;
+  }
+}
+
 export async function clearTokens() {
-  await _prefRemove(ACCESS_KEY);
-  await _prefRemove(REFRESH_KEY);
   localStorage.removeItem('rightway_token');
   localStorage.removeItem('rightway_refresh_token');
   localStorage.removeItem(USER_KEY);
   localStorage.removeItem(EXPIRES_AT_KEY);
+  await Promise.all([_prefRemove(ACCESS_KEY), _prefRemove(REFRESH_KEY)]);
 }
 
 // ── Device info ───────────────────────────────────────────────────

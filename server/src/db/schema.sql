@@ -301,6 +301,32 @@ CREATE TABLE IF NOT EXISTS livraison_retour_en_cours_log (
 CREATE INDEX IF NOT EXISTS idx_retour_en_cours_log_livraison ON livraison_retour_en_cours_log(livraison_id);
 
 -- ============================================================
+-- PRODUCTS ADDED TO A LIVRAISON ON THE ROAD (Super Admin confirms)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS livraison_ajouts (
+  id SERIAL PRIMARY KEY,
+  livraison_id UUID NOT NULL REFERENCES livraisons(id) ON DELETE CASCADE,
+  requested_by UUID NOT NULL REFERENCES users(id),
+  reason TEXT,
+  status VARCHAR(20) NOT NULL DEFAULT 'EN_ATTENTE' CHECK (status IN ('EN_ATTENTE', 'CONFIRME', 'REFUSE')),
+  requested_at TIMESTAMPTZ DEFAULT NOW(),
+  decided_by UUID REFERENCES users(id),
+  decided_at TIMESTAMPTZ,
+  decision_note TEXT
+);
+
+CREATE TABLE IF NOT EXISTS livraison_ajout_items (
+  id SERIAL PRIMARY KEY,
+  ajout_id INTEGER NOT NULL REFERENCES livraison_ajouts(id) ON DELETE CASCADE,
+  product_id VARCHAR(20) NOT NULL REFERENCES products(id),
+  quantity INTEGER NOT NULL CHECK (quantity > 0)
+);
+
+CREATE INDEX IF NOT EXISTS idx_livraison_ajouts_livraison ON livraison_ajouts(livraison_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_livraison_ajouts_pending ON livraison_ajouts(livraison_id) WHERE status = 'EN_ATTENTE';
+CREATE INDEX IF NOT EXISTS idx_livraison_ajout_items_ajout ON livraison_ajout_items(ajout_id);
+
+-- ============================================================
 -- COMMERCIAL LOCATIONS (real-time GPS tracking)
 -- ============================================================
 CREATE TABLE IF NOT EXISTS commercial_locations (

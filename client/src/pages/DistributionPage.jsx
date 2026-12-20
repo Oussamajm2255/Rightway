@@ -285,6 +285,16 @@ function buildTimeline(livraison, salesLog) {
     });
   }
 
+  for (const ajout of livraison.ajouts || []) {
+    if (ajout.status !== 'CONFIRME') continue;
+    events.push({
+      type: 'ajout',
+      date: ajout.decided_at,
+      label: 'Produits ajoutés',
+      detail: ajout.items.map((i) => `${i.product_name} × ${i.quantity}`).join(', '),
+    });
+  }
+
   // Insert each sales-log entry
   for (const entry of salesLog || []) {
     events.push({
@@ -356,6 +366,11 @@ function TimelineDot({ type }) {
     confirmed: (
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
         <polyline points="20 6 9 17 4 12" />
+      </svg>
+    ),
+    ajout: (
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+        <path d="M12 5v14M5 12h14" />
       </svg>
     ),
     sale: (

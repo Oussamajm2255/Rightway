@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { apiGet, openReportPdf } from '../lib/api';
+import { apiGet, openReport } from '../lib/api';
 import { formatDate } from '../lib/utils';
 import { presetRange, DATE_PRESETS, QUARTER_PRESETS, quarterStart, quarterEnd } from '../lib/datePresets';
 import { useCategoryPalette } from '../context/CategoryPaletteContext';
@@ -130,7 +130,7 @@ export default function StatistiquesPage() {
       if (tab === 'product_commercial' && commercialId) params.append('commercial_id', commercialId);
       if (dateFrom) params.append('date_from', dateFrom);
       if (dateTo) params.append('date_to', dateTo);
-      await openReportPdf('/benefits/sales-stats/report/pdf', params);
+      await openReport('/benefits/sales-stats/report/pdf', params);
     } catch (err) {
       setError(err.message);
     }

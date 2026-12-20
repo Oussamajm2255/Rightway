@@ -8,10 +8,16 @@ router.use(authenticate);
 // GET /api/notifications
 router.get('/', async (req, res) => {
   try {
-    const { unread } = req.query;
-    const notifications = await notificationModel.findByUser(req.user.id, { unread_only: unread === 'true' });
+    const { unread, limit, before } = req.query;
+    const pageSize = Math.min(Math.max(parseInt(limit, 10) || 50, 1), 100);
+    // One extra row tells whether there are older ones
+    const rows = await notificationModel.findByUser(req.user.id, {
+      unread_only: unread === 'true',
+      limit: pageSize + 1,
+      before_id: parseInt(before, 10) || null,
+    });
     const unread_count = await notificationModel.countUnread(req.user.id);
-    res.json({ notifications, unread_count });
+    res.json({ notifications: rows.slice(0, pageSize), unread_count, has_more: rows.length > pageSize });
   } catch (err) {
     console.error('notifications error:', err);
     res.status(500).json({ error: 'Erreur interne du serveur' });

@@ -1,8 +1,40 @@
+import { getRefreshToken, setTokens } from './tokenManager';
+
 const API_BASE = import.meta.env.VITE_API_URL || '/api';
 
-// ── Refresh interceptor state ─────────────────────────────────────
-let isRefreshing = false;
-let pendingRefreshPromise = null;
+// ── Session refresh ───────────────────────────────────────────────
+let pendingRefresh = null;
+
+/**
+ * Exchange the refresh token for a new session. Concurrent callers share one
+ * request. Resolves to:
+ *  - 'ok'      new tokens are stored
+ *  - 'expired' the user has to sign in again
+ *  - 'offline' the server could not answer: the session is kept for later
+ */
+export function refreshTokens() {
+  pendingRefresh ??= requestNewTokens().finally(() => { pendingRefresh = null; });
+  return pendingRefresh;
+}
+
+async function requestNewTokens() {
+  const refreshToken = await getRefreshToken();
+  if (!refreshToken) return 'expired';
+  try {
+    const res = await fetch(`${API_BASE}/auth/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken }),
+    });
+    if (res.status === 401) return 'expired';
+    if (!res.ok) return 'offline';
+    const data = await res.json();
+    await setTokens(data.token, data.refreshToken);
+    return 'ok';
+  } catch {
+    return 'offline';
+  }
+}
 
 async function request(endpoint, options = {}) {
   const token = localStorage.getItem('rightway_token');
@@ -31,77 +63,11 @@ async function request(endpoint, options = {}) {
   const response = await fetch(`${API_BASE}${endpoint}`, config);
 
   // ── Refresh-on-401 interceptor ──────────────────────────────
-  if (response.status === 401 && !isRetry) {
-    const refreshToken = localStorage.getItem('rightway_refresh_token');
-
-    if (!refreshToken) {
-      // No refresh token — dispatch expired event and return 401
-      localStorage.removeItem('rightway_token');
-      localStorage.removeItem('rightway_user');
-      window.dispatchEvent(new CustomEvent('auth:expired'));
-      return response;
-    }
-
-    if (!isRefreshing) {
-      isRefreshing = true;
-      pendingRefreshPromise = (async () => {
-        try {
-          const refreshRes = await fetch(`${API_BASE}/auth/refresh`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ refreshToken }),
-          });
-
-          if (!refreshRes.ok) {
-            throw new Error('Refresh failed');
-          }
-
-          const data = await refreshRes.json();
-
-          // Store new tokens (mirrors to localStorage for sync reads)
-          localStorage.setItem('rightway_token', data.token);
-          if (data.refreshToken) {
-            localStorage.setItem('rightway_refresh_token', data.refreshToken);
-          }
-
-          // Also update Capacitor Preferences (fire-and-forget)
-          try {
-            const { setTokens } = await import('./tokenManager');
-            await setTokens(data.token, data.refreshToken || null);
-          } catch {
-            // Non-Capacitor env — ignore
-          }
-
-          return true;
-        } catch {
-          // Refresh failed — clear everything
-          localStorage.removeItem('rightway_token');
-          localStorage.removeItem('rightway_user');
-          localStorage.removeItem('rightway_refresh_token');
-          window.dispatchEvent(new CustomEvent('auth:expired'));
-          return false;
-        } finally {
-          isRefreshing = false;
-          pendingRefreshPromise = null;
-        }
-      })();
-    }
-
-    // Wait for the refresh to complete
-    try {
-      const success = await (pendingRefreshPromise || Promise.resolve(false));
-      if (success) {
-        // Retry the original request with the new token
-        const newToken = localStorage.getItem('rightway_token');
-        const newHeaders = {
-          ...options.headers,
-          'Authorization': `Bearer ${newToken}`,
-        };
-        return request(endpoint, { ...options, headers: newHeaders, __retry: true });
-      }
-    } catch {
-      // Refresh failed — let the 401 propagate
-    }
+  if (response.status === 401 && token && !isRetry) {
+    const result = await refreshTokens();
+    if (result === 'ok') return request(endpoint, { ...options, __retry: true });
+    if (result === 'offline') throw new TypeError('Serveur injoignable. Vérifiez votre connexion.');
+    window.dispatchEvent(new CustomEvent('auth:expired'));
   }
 
   return response;
@@ -134,11 +100,16 @@ async function withRetry(fn, maxRetries = 2) {
   throw lastError;
 }
 
+// status tells a refusal by the server from a network failure
+function apiError(res, data) {
+  return Object.assign(new Error(data.error || `Erreur ${res.status}`), { status: res.status });
+}
+
 export async function apiGet(endpoint) {
   const res = await withRetry(() => request(endpoint));
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
-    throw new Error(data.error || `Erreur ${res.status}`);
+    throw apiError(res, data);
   }
   return res.json();
 }
@@ -147,7 +118,7 @@ export async function apiPost(endpoint, body) {
   const res = await request(endpoint, { method: 'POST', body });
   const data = await res.json();
   if (!res.ok) {
-    throw new Error(data.error || `Erreur ${res.status}`);
+    throw apiError(res, data);
   }
   return data;
 }
@@ -156,7 +127,7 @@ export async function apiPut(endpoint, body) {
   const res = await request(endpoint, { method: 'PUT', body });
   const data = await res.json();
   if (!res.ok) {
-    throw new Error(data.error || `Erreur ${res.status}`);
+    throw apiError(res, data);
   }
   return data;
 }
@@ -165,7 +136,7 @@ export async function apiDelete(endpoint) {
   const res = await request(endpoint, { method: 'DELETE' });
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
-    throw new Error(data.error || `Erreur ${res.status}`);
+    throw apiError(res, data);
   }
   return res.json().catch(() => ({}));
 }
@@ -190,11 +161,11 @@ export async function openPdf(pdfPath, livraisonId) {
 }
 
 /**
- * Open a Bénéfices / Statistiques PDF report in a new tab.
+ * Open a report (PDF or Excel) in a new tab.
  * params: URLSearchParams holding the current filters.
  */
-export async function openReportPdf(pdfPath, params) {
+export async function openReport(path, params) {
   const { token } = await apiGet('/benefits/report-token');
   params.set('dtoken', token);
-  window.open(`${API_BASE_RAW}${pdfPath}?${params.toString()}`, '_blank');
+  window.open(`${API_BASE_RAW}${path}?${params.toString()}`, '_blank');
 }

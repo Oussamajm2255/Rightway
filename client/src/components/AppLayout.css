@@ -248,7 +248,24 @@
   margin-bottom: 0.125rem;
   color: var(--color-text);
   line-height: var(--leading-relaxed);
+  white-space: pre-line; /* detailed notifications list one product per line */
+  overflow-wrap: anywhere;
 }
+
+.notif-more {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  color: var(--color-primary);
+}
+
+.notif-more:hover { background: var(--color-surface-hover); }
+.notif-more:disabled { color: var(--color-text-tertiary); cursor: default; }
 
 .notif-time {
   font-size: var(--text-xs);

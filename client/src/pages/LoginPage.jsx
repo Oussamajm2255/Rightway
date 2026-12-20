@@ -1,8 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { Capacitor } from '@capacitor/core';
 import { useAuth } from '../context/AuthContext';
-import { isRefreshTokenAvailable, getRefreshToken } from '../lib/tokenManager';
-import { apiPost } from '../lib/api';
+import { isRefreshTokenAvailable } from '../lib/tokenManager';
 import './LoginPage.css';
 
 const REMEMBER_PREF_KEY = 'rightway_remember_me';
@@ -11,11 +11,12 @@ const LAST_EMAIL_KEY = 'rightway_last_email'; // non-sensitive, pre-fill only
 function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [rememberMe, setRememberMe] = useState(false);
+  // On by default in the Android app, where the phone has a single user
+  const [rememberMe, setRememberMe] = useState(Capacitor.isNativePlatform());
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [autoLogging, setAutoLogging] = useState(false);
-  const { login } = useAuth();
+  const { login, restoreSession } = useAuth();
   const navigate = useNavigate();
   const mounted = useRef(false);
   const autoLoginAttempted = useRef(false);
@@ -41,27 +42,16 @@ function LoginPage() {
 
       setAutoLogging(true);
       try {
-        const rt = await getRefreshToken();
-        const data = await apiPost('/auth/refresh', { refreshToken: rt });
-
-        // Refresh succeeded — store tokens and redirect
-        const { setTokens: storeTokens } = await import('../lib/tokenManager');
-        await storeTokens(data.token, data.refreshToken || null);
-
-        // Fetch user info to populate AuthContext
-        const { apiGet } = await import('../lib/api');
-        const userData = await apiGet('/auth/me');
-        localStorage.setItem('rightway_user', JSON.stringify(userData.user));
-        localStorage.setItem('rightway_expires_at', String(Date.now() + 8 * 60 * 60 * 1000));
-        localStorage.setItem('rightway_token', data.token);
-
-        navigate('/', { replace: true });
+        if (await restoreSession()) {
+          navigate('/', { replace: true });
+          return;
+        }
       } catch {
-        // Refresh token expired/revoked — show login form
-        setAutoLogging(false);
-        const savedEmail = localStorage.getItem(LAST_EMAIL_KEY);
-        if (savedEmail) setEmail(savedEmail);
+        // Fall through to the login form
       }
+      setAutoLogging(false);
+      const savedEmail = localStorage.getItem(LAST_EMAIL_KEY);
+      if (savedEmail) setEmail(savedEmail);
     }
 
     attemptAutoLogin();
@@ -164,7 +154,7 @@ function LoginPage() {
               checked={rememberMe}
               onChange={(e) => setRememberMe(e.target.checked)}
             />
-            <span>Rester connecté</span>
+            <span>Rester connecté pendant 7 jours</span>
           </label>
 
           <button

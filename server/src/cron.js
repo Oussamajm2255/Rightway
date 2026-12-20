@@ -2,6 +2,7 @@ const cron = require('node-cron');
 const pool = require('./db/pool');
 const prelevementModel = require('./models/prelevement');
 const notificationModel = require('./models/notification');
+const { generateSalaries } = require('./services/salaries');
 
 // We need a dummy "system user" or just pick the first SUPER_ADMIN to attribute the generation to
 async function getSystemUserId() {
@@ -13,63 +14,17 @@ async function getSystemUserId() {
 async function checkAndGenerateSalaries(today) {
   const { rows: settings } = await pool.query('SELECT salary_generation_day FROM global_settings WHERE id = 1');
   if (settings.length === 0) return;
-  const salaryDay = settings[0].salary_generation_day;
-  
-  if (today.getDate() !== salaryDay) return;
+  if (today.getDate() !== settings[0].salary_generation_day) return;
 
   const systemUserId = await getSystemUserId();
   if (!systemUserId) return;
 
-  const monthStr = today.toLocaleString('fr-FR', { month: 'long', year: 'numeric' });
-  const { rows: users } = await pool.query(`
-    SELECT id, amount, reference 
-    FROM prelevements 
-    WHERE reference LIKE 'SAL-%' 
-    AND EXTRACT(MONTH FROM expense_date) = EXTRACT(MONTH FROM CURRENT_DATE)
-    AND EXTRACT(YEAR FROM expense_date) = EXTRACT(YEAR FROM CURRENT_DATE)
-  `);
-  
-  if (users.length > 0) return; // already generated this month
+  const { created, label } = await generateSalaries(today, systemUserId);
+  if (created === 0) return;
 
-  const { rows: eligibleUsers } = await pool.query(`
-    SELECT id, full_name, role, salary_amount
-    FROM users
-    WHERE is_active = true
-    AND is_hidden = false
-    AND remuneration_type = 'SALAIRE'
-    AND salary_amount > 0
-  `);
-
-  if (eligibleUsers.length === 0) return;
-
-  // Get or create category
-  let catRows = await pool.query(`SELECT id FROM prelevement_categories WHERE name ILIKE 'Charges du personnel' AND parent_id IS NULL`);
-  let catId;
-  if (catRows.rows.length > 0) {
-    catId = catRows.rows[0].id;
-  } else {
-    const newCat = await prelevementModel.createCategory({ name: 'Charges du personnel', type: 'GENERAL' });
-    catId = newCat.id;
-  }
-
-  for (const u of eligibleUsers) {
-    const refPrefix = `SAL-${u.id}-${today.getFullYear()}${(today.getMonth()+1).toString().padStart(2, '0')}`;
-    await prelevementModel.createPrelevement({
-      category_id: catId,
-      amount: u.salary_amount,
-      description: `Salaire ${u.full_name} - ${monthStr}`,
-      reference: refPrefix,
-      expense_date: today.toISOString().split('T')[0],
-      declared_by: systemUserId,
-      status: 'EN_ATTENTE',
-      // Attributes the charge back to the commercial for Performances
-      // Commerciaux — only when the salaried user actually is one.
-      commercial_id: u.role === 'COMMERCIAL' ? u.id : null,
-    });
-  }
-  console.log(`Cron: Generated salaries for ${eligibleUsers.length} users.`);
+  console.log(`Cron: Generated ${created} salaries for ${label}.`);
   await notificationModel.notifyAllSuperAdmins(
-    `${eligibleUsers.length} salaire(s) automatique(s) en attente d'approbation.`,
+    `${created} salaire(s) de ${label} en attente d'approbation.`,
     '/prelevements'
   );
 }
@@ -208,4 +163,4 @@ function startCron() {
   console.log('Cron job scheduled: daily at 01:00 AM');
 }
 
-module.exports = { startCron };
+module.exports = { startCron, checkAndGenerateSalaries };

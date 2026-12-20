@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { authenticate, authorize } = require('../middleware/auth');
+const { authorizeReport } = require('../middleware/reportAuth');
 const {
   createCategoryRules,
   updateCategoryRules,
@@ -14,6 +15,7 @@ const {
   updateCategory,
   deleteCategory,
   listPrelevements,
+  exportPrelevements,
   getPrelevement,
   createPrelevement,
   updatePrelevement,
@@ -32,6 +34,10 @@ const {
 
 // All routes require SUPER_ADMIN
 router.use(authenticate);
+
+// Opened in a new tab with a report token, so it checks the role itself
+router.get('/export/xlsx', authorizeReport('SUPER_ADMIN'), exportPrelevements);
+
 router.use(authorize('SUPER_ADMIN'));
 
 // Categories

@@ -507,7 +507,8 @@
     margin: 0 var(--space-1);
   }
 
-  .stepper-label {
+  /* Four labels are wider than a phone: only name the current step */
+  .stepper-step:not(.current) .stepper-label {
     display: none;
   }
 

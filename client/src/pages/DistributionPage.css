@@ -855,6 +855,7 @@
 
 .dist-tl-dot.created   { background: rgba(42, 120, 214, 0.12); color: #2a78d6; border-color: rgba(42, 120, 214, 0.3); }
 .dist-tl-dot.confirmed { background: rgba(15, 158, 106, 0.12); color: #0f9e6a; border-color: rgba(15, 158, 106, 0.3); }
+.dist-tl-dot.ajout     { background: rgba(42, 120, 214, 0.12); color: #2a78d6; border-color: rgba(42, 120, 214, 0.3); }
 .dist-tl-dot.sale      { background: rgba(4, 120, 87, 0.08);   color: var(--color-primary); border-color: rgba(4, 120, 87, 0.2); }
 .dist-tl-dot.ended     { background: rgba(217, 119, 6, 0.12);  color: #d97706; border-color: rgba(217, 119, 6, 0.3); }
 .dist-tl-dot.closed    { background: rgba(124, 58, 237, 0.12); color: #7c3aed; border-color: rgba(124, 58, 237, 0.3); }

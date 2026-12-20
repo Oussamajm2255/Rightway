@@ -169,8 +169,8 @@ async function refresh(req, res) {
       }
 
       // Token reuse detection — a rotated token was replayed.
-      // This means either a race condition (two concurrent refreshes) or
-      // actual theft.  Revoke ALL tokens for this user to be safe.
+      // Concurrent refreshes and lost responses are covered by the grace
+      // period, so this is likely theft.  Revoke ALL tokens to be safe.
       if (stored.error === 'TOKEN_REUSED') {
         await revokeAllUserTokens(stored.user_id);
         return res.status(401).json({ error: 'Session expirée. Veuillez vous reconnecter.' });
@@ -188,8 +188,9 @@ async function refresh(req, res) {
       });
 
       const { rawToken: newRaw, hashedToken: newHashed } = generateRefreshToken();
-      await rotateRefreshToken(hashedToken, newHashed);
+      // Stored first: a concurrent refresh must find the replacement alive
       await storeRefreshToken(stored.user_id, newHashed, stored.device_name, stored.device_id);
+      await rotateRefreshToken(hashedToken, newHashed);
 
       // Touch last_used_at on the new row
       await pool.query(

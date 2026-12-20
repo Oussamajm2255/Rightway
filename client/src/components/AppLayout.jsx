@@ -180,7 +180,9 @@ function AppLayout({ children }) {
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
-  const [notifLoading, setNotifLoading] = useState(false);
+  const [notifLoading, setNotifLoading] = useState(true);
+  const [notifHasMore, setNotifHasMore] = useState(false);
+  const [notifLoadingMore, setNotifLoadingMore] = useState(false);
   const [scrolled, setScrolled] = useState(false);
 
   /* ── Refs for back-button handler (C2) ── */
@@ -200,13 +202,35 @@ function AppLayout({ children }) {
   const sidebarDragRef = useRef({ startX: 0, dragging: false });
   const [sidebarClosing, setSidebarClosing] = useState(false);
 
+  // Latest notifications, read and unread. Older ones the user already loaded
+  // stay in the list, so a refresh never makes anything disappear.
+  const notificationsRef = useRef(notifications);
+  useEffect(() => { notificationsRef.current = notifications; }, [notifications]);
+
   const fetchNotifications = useCallback(async () => {
     try {
-      const data = await apiGet('/notifications?unread=true');
-      setNotifications(data.notifications || []);
+      const data = await apiGet('/notifications');
+      const latest = data.notifications || [];
+      const oldestId = latest[latest.length - 1]?.id;
+      const loaded = notificationsRef.current;
+      const older = loaded.filter((n) => n.id < oldestId);
+      // Nothing in common with what was loaded: there may be a gap, start over
+      const keepOlder = older.length > 0 && older.length < loaded.length;
+      setNotifications(keepOlder ? [...latest, ...older] : latest);
+      if (!keepOlder) setNotifHasMore(Boolean(data.has_more));
       setUnreadCount(data.unread_count || 0);
-    } catch { /* ignore */ }
+    } catch { /* ignore */ } finally { setNotifLoading(false); }
   }, []);
+
+  async function loadOlderNotifications() {
+    setNotifLoadingMore(true);
+    try {
+      const oldestId = notifications[notifications.length - 1].id;
+      const data = await apiGet(`/notifications?before=${oldestId}`);
+      setNotifications((prev) => [...prev, ...data.notifications.filter((n) => n.id < prev[prev.length - 1].id)]);
+      setNotifHasMore(data.has_more);
+    } catch { /* ignore */ } finally { setNotifLoadingMore(false); }
+  }
 
   // Keep the notification bell live: initial fetch, poll while visible,
   // refetch when the app returns to foreground, and refetch instantly when a
@@ -425,15 +449,9 @@ function AppLayout({ children }) {
     } catch { /* ignore */ }
   }
 
-  async function openNotifPanel() {
+  function openNotifPanel() {
     setNotifOpen(!notifOpen);
-    if (!notifOpen) {
-      setNotifLoading(true);
-      try {
-        const data = await apiGet('/notifications');
-        setNotifications(data.notifications || []);
-      } catch {} finally { setNotifLoading(false); }
-    }
+    if (!notifOpen) fetchNotifications();
   }
 
   function formatRelativeTime(dateStr) {
@@ -538,6 +556,11 @@ function AppLayout({ children }) {
             ))}
           </div>
         ))}
+        {notifHasMore && (
+          <button className="notif-more" onClick={loadOlderNotifications} disabled={notifLoadingMore}>
+            {notifLoadingMore ? 'Chargement…' : 'Afficher les plus anciennes'}
+          </button>
+        )}
       </div>
     );
   }

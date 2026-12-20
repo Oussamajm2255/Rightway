@@ -147,7 +147,7 @@ export default function AdminSettingsPage() {
           </svg>
           <div className="settings-card-title">
             <h3>Génération des salaires</h3>
-            <p>Jour du mois où les prélèvements de salaires sont générés automatiquement (statut « EN ATTENTE »).</p>
+            <p>Jour du mois où les salaires du mois précédent sont générés automatiquement (statut « EN ATTENTE »), datés du dernier jour du mois travaillé.</p>
           </div>
         </div>
 

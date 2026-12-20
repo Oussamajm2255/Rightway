@@ -194,6 +194,16 @@ function AppRoutesInner() {
         }
       />
       <Route
+        path="/livraisons/:id/ajouter"
+        element={
+          <ProtectedRoute>
+            <RoleGuard roles={['SUPER_ADMIN', 'MAGASINIER']}>
+              <CreateLivraisonPage isAdd />
+            </RoleGuard>
+          </ProtectedRoute>
+        }
+      />
+      <Route
         path="/livraisons/:id"
         element={
           <ProtectedRoute>

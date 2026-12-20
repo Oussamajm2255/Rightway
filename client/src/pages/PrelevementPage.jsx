@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { apiGet, apiPost, apiPut, apiDelete } from '../lib/api';
+import { apiGet, apiPost, apiPut, apiDelete, openReport } from '../lib/api';
 import { formatDT, formatDate, formatDateTime } from '../lib/utils';
 import './PrelevementPage.css';
 
@@ -835,7 +835,7 @@ function SettingsModal({ onClose }) {
             <label style={{ fontWeight: 500 }}>Jour de génération automatique des salaires (1-28)</label>
             <input className="prel-form-input" type="number" min="1" max="28" value={day} onChange={e => setDay(e.target.value)} />
             <p style={{ fontSize: '0.8rem', color: 'var(--color-text-tertiary)' }}>
-              Les prélèvements de salaires seront générés automatiquement chaque mois à ce jour en statut "EN ATTENTE".
+              Chaque mois, à ce jour, les salaires du mois précédent sont générés en statut "EN ATTENTE". Ils sont datés du dernier jour du mois travaillé.
             </p>
 
             <div style={{ borderTop: '1px solid var(--color-border, rgba(0,0,0,0.1))', margin: '8px 0 4px' }} />
@@ -868,6 +868,10 @@ function SettingsModal({ onClose }) {
 /* ═══════════════════════════════════════════
    MAIN PAGE
    ═══════════════════════════════════════════ */
+function activeFilters(filters) {
+  return new URLSearchParams(Object.entries(filters).filter(([, value]) => value));
+}
+
 export default function PrelevementPage() {
   const { user } = useAuth();
   const toast = useToast();
@@ -877,6 +881,9 @@ export default function PrelevementPage() {
   const [commercials, setCommercials] = useState([]);
   const [expenses, setExpenses] = useState([]);
   const [total, setTotal] = useState(0);
+  const [totals, setTotals] = useState(null); // sums by status for the current filters
+  const [exporting, setExporting] = useState(false);
+  const lastRequest = useRef(0);
   const [page, setPage] = useState(1);
   const [filters, setFilters] = useState({ category_id: '', commercial_id: '', date_from: '', date_to: '', search: '' });
   const [stats, setStats] = useState(null);
@@ -918,22 +925,31 @@ export default function PrelevementPage() {
   }, []);
 
   const fetchExpenses = useCallback(async (p = page) => {
+    const request = ++lastRequest.current;
     try {
-      const params = new URLSearchParams();
+      const params = activeFilters(filters);
       params.set('page', p);
       params.set('limit', LIMIT);
-      if (filters.category_id) params.set('category_id', filters.category_id);
-      if (filters.commercial_id) params.set('commercial_id', filters.commercial_id);
-      if (filters.date_from) params.set('date_from', filters.date_from);
-      if (filters.date_to) params.set('date_to', filters.date_to);
-      if (filters.search) params.set('search', filters.search);
       const data = await apiGet(`/prelevements?${params.toString()}`);
+      if (request !== lastRequest.current) return; // the filters changed meanwhile
       setExpenses(data.expenses || []);
       setTotal(data.total || 0);
+      setTotals(data.totals || null);
     } catch (err) {
       console.error('[Prelevement] fetchExpenses error:', err.message);
     }
   }, [page, filters]);
+
+  async function handleExport() {
+    setExporting(true);
+    try {
+      await openReport('/prelevements/export/xlsx', activeFilters(filters));
+    } catch (err) {
+      toast?.error?.(err.message || "Erreur lors de l'export.");
+    } finally {
+      setExporting(false);
+    }
+  }
 
   const fetchStats = useCallback(async () => {
     try {
@@ -1145,6 +1161,33 @@ export default function PrelevementPage() {
                   onChange={e => handleFilterChange('date_to', e.target.value)} title="Au" />
               </div>
             </div>
+
+            {totals && (
+              <div className="prel-totals">
+                <div className="prel-total-main">
+                  <span>Total validé</span>
+                  <strong>{formatMoney(totals.valide)}</strong>
+                  <small>{totals.valide_count} prélèvement{totals.valide_count > 1 ? 's' : ''}</small>
+                </div>
+                {totals.en_attente_count > 0 && (
+                  <div>
+                    <span>En attente ({totals.en_attente_count})</span>
+                    <strong>{formatMoney(totals.en_attente)}</strong>
+                    <small>non compté</small>
+                  </div>
+                )}
+                {totals.rejete_count > 0 && (
+                  <div>
+                    <span>Rejeté ({totals.rejete_count})</span>
+                    <strong>{formatMoney(totals.rejete)}</strong>
+                    <small>non compté</small>
+                  </div>
+                )}
+                <button className="btn btn-outline btn-sm prel-export" onClick={handleExport} disabled={exporting || total === 0}>
+                  {exporting ? 'Préparation…' : 'Exporter Excel'}
+                </button>
+              </div>
+            )}
 
             <div className="prel-table-wrap">
               <table className="prel-table">

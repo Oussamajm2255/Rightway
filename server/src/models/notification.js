@@ -1,13 +1,29 @@
 const pool = require('../db/pool');
 
-async function create(user_id, message, livraison_id = null, link_url = null) {
+// The OS cuts long texts anyway, and a push payload is limited to 4 KB
+const PUSH_BODY_MAX = 400;
+
+/**
+ * Notify a user. Whatever a Magasinier receives is also sent to the Super
+ * Admins, so they can follow the depot without being the livraison's creator.
+ * mirror: false is for answers to the Magasinier's own requests.
+ */
+async function create(user_id, message, livraison_id = null, link_url = null, { mirror = true } = {}) {
   const { rows } = await pool.query(
     `INSERT INTO notifications (user_id, message, livraison_id, link_url)
-     VALUES ($1, $2, $3, $4)
+     SELECT u.id, $2::text, $3::uuid, $4::text
+     FROM users u
+     WHERE u.id = $1
+        OR ($5 AND u.role = 'SUPER_ADMIN' AND u.is_active
+            AND EXISTS (SELECT 1 FROM users m WHERE m.id = $1 AND m.role = 'MAGASINIER'))
      RETURNING *`,
-    [user_id, message, livraison_id, link_url]
+    [user_id, message, livraison_id, link_url, mirror]
   );
+  for (const notification of rows) push(notification);
+  return rows.find((n) => n.user_id === user_id);
+}
 
+function push({ id, user_id, message, livraison_id, link_url }) {
   // Push deep-links to link_url when set, else the livraison, else home.
   const url = link_url || (livraison_id ? `/livraisons/${livraison_id}` : '/');
 
@@ -17,13 +33,12 @@ async function create(user_id, message, livraison_id = null, link_url = null) {
     const { sendToUser } = require('../services/pushService');
     sendToUser(user_id, {
       title: 'Right Way',
-      body: message,
+      body: message.length > PUSH_BODY_MAX ? `${message.slice(0, PUSH_BODY_MAX - 1)}…` : message,
       url,
-      tag: link_url ? `link-${link_url}` : (livraison_id ? `livraison-${livraison_id}` : 'rightway'),
+      // One tag per notification: a shared tag makes a new one replace the last
+      tag: `notif-${id}`,
     }).catch(() => {});
   } catch (_) { /* push service unavailable — not critical */ }
-
-  return rows[0];
 }
 
 /**
@@ -41,7 +56,10 @@ async function notifyAllSuperAdmins(message, link_url = null) {
   return rows.length;
 }
 
-async function findByUser(user_id, { unread_only = false } = {}) {
+/**
+ * Newest first. Pass the last id of a page as before_id to get the next one.
+ */
+async function findByUser(user_id, { unread_only = false, limit = 50, before_id = null } = {}) {
   let query = 'SELECT * FROM notifications WHERE user_id = $1';
   const params = [user_id];
 
@@ -49,7 +67,13 @@ async function findByUser(user_id, { unread_only = false } = {}) {
     query += ' AND is_read = false';
   }
 
-  query += ' ORDER BY created_at DESC LIMIT 50';
+  if (before_id) {
+    params.push(before_id);
+    query += ` AND id < $${params.length}`;
+  }
+
+  params.push(limit);
+  query += ` ORDER BY id DESC LIMIT $${params.length}`;
 
   const { rows } = await pool.query(query, params);
   return rows;
@@ -77,15 +101,23 @@ async function countUnread(user_id) {
   return parseInt(rows[0].count, 10);
 }
 
-async function resolveActionable(user_id, livraison_id, keyword, new_message) {
-  // Finds the notification that matches keyword, updates its text, and marks it as read.
+/**
+ * The user handled a request: mark it read and log what they did. The request
+ * itself keeps its text, so the history still shows everything received.
+ */
+async function resolveActionable(user_id, livraison_id, keywords, done_message) {
+  const { rowCount } = await pool.query(
+    `UPDATE notifications
+     SET is_read = true
+     WHERE user_id = $1
+       AND livraison_id = $2
+       AND message ILIKE ANY($3)`,
+    [user_id, livraison_id, [].concat(keywords).map((k) => `%${k}%`)]
+  );
+  if (rowCount === 0) return;
   await pool.query(
-    `UPDATE notifications 
-     SET message = $1, is_read = true 
-     WHERE user_id = $2 
-       AND livraison_id = $3 
-       AND message ILIKE $4`,
-    [new_message, user_id, livraison_id, `%${keyword}%`]
+    'INSERT INTO notifications (user_id, message, livraison_id, is_read) VALUES ($1, $2, $3, true)',
+    [user_id, done_message, livraison_id]
   );
 }
 
