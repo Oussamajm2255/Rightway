@@ -1,6 +1,6 @@
 const pool = require('../db/pool');
 
-async function findAll({ role, roles, is_active, search } = {}) {
+async function findAll({ role, is_active, search } = {}) {
   let query = 'SELECT id, full_name, email, role, phone, vehicle_name, vehicle_plate, is_active, remuneration_type, salary_amount, last_login_at, created_at FROM users WHERE is_hidden = false';
   const params = [];
   let idx = 1;
@@ -8,12 +8,6 @@ async function findAll({ role, roles, is_active, search } = {}) {
   if (role) {
     query += ` AND role = $${idx++}`;
     params.push(role);
-  }
-
-  if (roles && roles.length > 0) {
-    const placeholders = roles.map(() => `$${idx++}`).join(', ');
-    query += ` AND role IN (${placeholders})`;
-    params.push(...roles);
   }
 
   if (is_active !== undefined && is_active !== null) {
@@ -30,6 +24,21 @@ async function findAll({ role, roles, is_active, search } = {}) {
   query += ' ORDER BY created_at DESC';
 
   const { rows } = await pool.query(query, params);
+  return rows;
+}
+
+/**
+ * Active personnel for pickers. MAGASINIER accounts receive these rows:
+ * never add salary_amount or remuneration_type here.
+ */
+async function findActivePersonnel() {
+  const { rows } = await pool.query(
+    `SELECT id, full_name, role, phone, vehicle_name, vehicle_plate
+     FROM users
+     WHERE is_hidden = false AND is_active = true
+       AND role IN ('COMMERCIAL', 'DIRECTEUR_COMMERCIAL', 'MAGASINIER')
+     ORDER BY created_at DESC`
+  );
   return rows;
 }
 
@@ -106,4 +115,4 @@ async function deactivate(id) {
   return rows[0] || null;
 }
 
-module.exports = { findAll, findById, findByEmail, create, update, setPassword, deactivate };
+module.exports = { findAll, findActivePersonnel, findById, findByEmail, create, update, setPassword, deactivate };

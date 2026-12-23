@@ -238,12 +238,12 @@ async function deactivateUser(req, res) {
 
 /**
  * GET /api/users/commercials
- * Returns active personnel (COMMERCIAL + DIRECTEUR_COMMERCIAL).
+ * Returns active personnel (COMMERCIAL + DIRECTEUR_COMMERCIAL + MAGASINIER).
  * Used by: prélèvement commercial dropdown, charges fixes, livraison assignment.
  */
 async function listCommercials(req, res) {
   try {
-    const users = await userModel.findAll({ roles: ['COMMERCIAL', 'DIRECTEUR_COMMERCIAL', 'MAGASINIER'], is_active: true });
+    const users = await userModel.findActivePersonnel();
     res.json({ users });
   } catch (err) {
     console.error('listCommercials error:', err);

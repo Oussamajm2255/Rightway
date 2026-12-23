@@ -13,11 +13,12 @@ const {
   updateTrackingSettings,
 } = require('../controllers/users');
 
-// All user routes require authentication + SUPER_ADMIN role
+// All user routes require authentication; each route sets its own roles
 router.use(authenticate);
 
 // GET /api/users/commercials — must be before /:id
-router.get('/commercials', listCommercials);
+// MAGASINIER needs it to assign a livraison; the response has no pay fields
+router.get('/commercials', authorize('SUPER_ADMIN', 'MAGASINIER'), listCommercials);
 
 // GET /api/users/me/tracking — current user's tracking preference (all roles)
 router.get('/me/tracking', getTrackingSettings);

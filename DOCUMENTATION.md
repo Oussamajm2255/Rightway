@@ -187,11 +187,11 @@ All prices in DT with 3 decimal places. Stock quantities: 508, 295, 286, 50, 298
 | GET | /me | Bearer | Returns current user from token |
 | POST | /refresh | Public | Refreshes token within 5min of expiry |
 
-### Users (`/api/users`) — SUPER_ADMIN only
+### Users (`/api/users`) — SUPER_ADMIN only, except /commercials
 | Method | Path | Description |
 |---|---|---|
 | GET | / | List with ?role=&is_active=&search= |
-| GET | /commercials | Active commercials (for dropdowns) |
+| GET | /commercials | Active personnel for dropdowns, without pay fields. SUPER_ADMIN + MAGASINIER |
 | GET | /:id | Single user |
 | POST | / | Create ADMIN or COMMERCIAL (not SUPER_ADMIN) |
 | PUT | /:id | Update fields |
