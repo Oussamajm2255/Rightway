@@ -265,6 +265,14 @@ export default function BenefitsPage() {
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const showPagination = total > PAGE_SIZE;
 
+  // What the server subtracts from the gross benefit to get the net
+  const deductions = globalData ? [
+    { label: 'Prélèvements', amount: globalData.prelevement_total },
+    { label: 'Commissions', amount: globalData.commission_total },
+    { label: 'Écarts', amount: globalData.ecart_total },
+  ].filter((d) => d.amount > 0) : [];
+  const deductionsTotal = deductions.reduce((s, d) => s + d.amount, 0);
+
   const periodLabel = (() => {
     if (!dateFrom && !dateTo) return 'Toute période';
     const preset = DATE_PRESETS.find((pr) => pr.key === datePreset);
@@ -398,7 +406,14 @@ export default function BenefitsPage() {
                 </div>
                 <div className="kpi-label">Bénéfice Net</div>
                 <div className={`kpi-value${globalData.benefit_net >= 0 ? ' positive' : ' negative'}`} style={{ fontSize: 16 }}>{fmtDT(globalData.benefit_net)}</div>
-                <div className="kpi-sub">{(globalData.commission_total > 0 || globalData.prelevement_total > 0 || globalData.ecart_total > 0) ? `après déductions (${fmtDT(-(globalData.commission_total + globalData.prelevement_total + globalData.ecart_total))})` : 'après déductions'}</div>
+                <div className="kpi-sub">{deductions.length > 0 ? `après déductions (${fmtDT(-deductionsTotal)})` : 'après déductions'}</div>
+                {deductions.length > 0 && (
+                  <ul className="kpi-breakdown">
+                    {deductions.map((d) => (
+                      <li key={d.label}><span>{d.label}</span><strong>{fmtDT(d.amount)}</strong></li>
+                    ))}
+                  </ul>
+                )}
               </div>
               {/* Commissions */}
               <div className="kpi-card">
