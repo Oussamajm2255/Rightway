@@ -198,6 +198,7 @@ const commercialsRoutes = require('./routes/commercials');
 const benefitsRoutes = require('./routes/benefits');
 const prelevementsRoutes = require('./routes/prelevements');
 const commercialLocationsRoutes = require('./routes/commercials-locations');
+const clientsRoutes = require('./routes/clients');
 
 app.use('/api/auth', authRoutes);
 app.use('/api/users', usersRoutes);
@@ -211,6 +212,7 @@ app.use('/api/commercials', commercialsRoutes);
 app.use('/api/benefits', benefitsRoutes);
 app.use('/api/prelevements', prelevementsRoutes);
 app.use('/api/commercials', commercialLocationsRoutes);
+app.use('/api/clients', clientsRoutes);
 
 // ============================================================
 // SPA FALLBACK (production) / 404 (dev)

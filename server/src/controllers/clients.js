@@ -1,0 +1,66 @@
+const { validationResult } = require('express-validator');
+const clientModel = require('../models/client');
+const { normalizeCode } = require('../validators/client');
+
+const PAGE_SIZE = 50;
+
+/**
+ * GET /api/clients
+ * Query: ?search=epicerie&commercial_id=...&page=2
+ * A commercial only sees the stores they registered.
+ */
+async function listClients(req, res) {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({ error: errors.array()[0].msg });
+    }
+    const { search, page } = req.query;
+    const commercial_id = req.user.role === 'COMMERCIAL' ? req.user.id : req.query.commercial_id;
+    const { clients, total } = await clientModel.findPage({
+      commercial_id, search, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE,
+    });
+    res.json({ clients, total, page, page_size: PAGE_SIZE });
+  } catch (err) {
+    console.error('listClients error:', err);
+    res.status(500).json({ error: 'Erreur interne du serveur' });
+  }
+}
+
+/**
+ * GET /api/clients/tickets/:code
+ * Tells the commercial right after the scan whether they can use this ticket.
+ */
+async function checkTicket(req, res) {
+  try {
+    const refused = await clientModel.ticketError(normalizeCode(req.params.code), req.user.id);
+    if (refused) return res.status(refused.status).json({ error: refused.error });
+    res.json({ available: true });
+  } catch (err) {
+    console.error('checkTicket error:', err);
+    res.status(500).json({ error: 'Erreur interne du serveur' });
+  }
+}
+
+/**
+ * POST /api/clients
+ */
+async function createClient(req, res) {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({ error: errors.array()[0].msg });
+    }
+    const { name, address, barcode, latitude, longitude, location_accuracy } = req.body;
+    const result = await clientModel.create({
+      name, address, barcode, latitude, longitude, location_accuracy, commercial_id: req.user.id,
+    });
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.status(201).json({ client: result.client });
+  } catch (err) {
+    console.error('createClient error:', err);
+    res.status(500).json({ error: 'Erreur interne du serveur' });
+  }
+}
+
+module.exports = { listClients, checkTicket, createClient };

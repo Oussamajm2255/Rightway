@@ -242,6 +242,25 @@ const migrations = [
   `CREATE INDEX IF NOT EXISTS idx_livraison_ajouts_livraison ON livraison_ajouts(livraison_id)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_livraison_ajouts_pending ON livraison_ajouts(livraison_id) WHERE status = 'EN_ATTENTE'`,
   `CREATE INDEX IF NOT EXISTS idx_livraison_ajout_items_ajout ON livraison_ajout_items(ajout_id)`,
+
+  // Clients (stores), each identified by a printed barcode ticket
+  `CREATE TABLE IF NOT EXISTS client_tickets (
+    code VARCHAR(20) PRIMARY KEY,
+    commercial_id UUID NOT NULL REFERENCES users(id),
+    created_at TIMESTAMPTZ DEFAULT NOW()
+  )`,
+  `CREATE TABLE IF NOT EXISTS clients (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(150) NOT NULL,
+    address VARCHAR(255) NOT NULL,
+    barcode VARCHAR(20) NOT NULL UNIQUE REFERENCES client_tickets(code),
+    latitude NUMERIC(10, 7) NOT NULL,
+    longitude NUMERIC(10, 7) NOT NULL,
+    location_accuracy INTEGER,
+    commercial_id UUID NOT NULL REFERENCES users(id),
+    created_at TIMESTAMPTZ DEFAULT NOW()
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_clients_commercial ON clients(commercial_id)`,
 ];
 
 async function runMigrations() {

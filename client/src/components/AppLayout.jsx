@@ -157,6 +157,16 @@ function IconDistribution() {
   );
 }
 
+function IconClients() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 10v9a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-9" />
+      <path d="M3 8l2-4h14l2 4a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0z" />
+      <path d="M10 20v-5h4v5" />
+    </svg>
+  );
+}
+
 const ICON_MAP = {
   dashboard: IconDashboard,
   users: IconUsers,
@@ -168,6 +178,7 @@ const ICON_MAP = {
   benefits: IconBenefits,
   prelevement: IconPrelevement,
   distribution: IconDistribution,
+  clients: IconClients,
   settings: IconSettings,
   logout: IconLogout,
 };
@@ -579,6 +590,7 @@ function AppLayout({ children }) {
     navItems.push({ to: '/livraisons', label: 'Livraisons', icon: 'livraisons' });
     navItems.push({ to: '/distribution', label: 'Distribution', icon: 'distribution' });
     navItems.push({ to: '/commercials', label: 'Commerciaux', icon: 'commercials' });
+    navItems.push({ to: '/clients', label: 'Clients', icon: 'clients' });
     navItems.push({ to: '/benefits', label: 'Bénéfices', icon: 'benefits' });
     navItems.push({ to: '/prelevements', label: 'Prélèvements', icon: 'prelevement' });
     navItems.push({ to: '/historique', label: 'Historique', icon: 'historique' });
@@ -595,6 +607,7 @@ function AppLayout({ children }) {
     navItems.push({ to: '/distribution', label: 'Distribution', icon: 'distribution' });
   } else if (role === 'COMMERCIAL') {
     navItems.push({ to: '/livraisons', label: 'Mes livraisons', icon: 'livraisons' });
+    navItems.push({ to: '/clients', label: 'Mes clients', icon: 'clients' });
   }
 
   function getInitials(name) {
@@ -620,6 +633,8 @@ function AppLayout({ children }) {
     if (path.startsWith('/distribution')) return 'Distribution';
     if (path.startsWith('/ventes')) return 'Déclaration des ventes';
     if (path.startsWith('/commercials')) return 'Commerciaux';
+    if (path.startsWith('/clients/nouveau')) return 'Nouveau client';
+    if (path.startsWith('/clients')) return 'Clients';
     if (path.startsWith('/benefits')) return 'Bénéfices & Rentabilité';
     if (path.startsWith('/statistiques')) return 'Statistiques';
     if (path.startsWith('/prelevements')) return 'Prélèvements';

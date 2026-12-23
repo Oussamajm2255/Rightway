@@ -1,0 +1,77 @@
+/* ===== Clients (stores): list and registration form ===== */
+.clients-page {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: var(--space-6);
+}
+
+.client-form-page {
+  max-width: 560px;
+}
+
+.client-map-link {
+  color: var(--color-primary);
+  font-weight: var(--weight-medium);
+}
+
+.clients-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+
+.client-form .form-group {
+  margin-bottom: var(--space-6);
+}
+
+.client-code-input {
+  margin-top: var(--space-2);
+  font-family: var(--font-mono);
+}
+
+/* Keep the example readable: only the code itself is monospaced */
+.client-code-input::placeholder {
+  font-family: var(--font-family);
+}
+
+.field-status {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  color: var(--color-text-secondary);
+}
+
+.field-status:empty { display: none; }
+.field-status.is-ok { color: var(--color-success); }
+.field-status.is-refused { color: var(--color-danger); }
+.field-status.is-warning { color: var(--color-warning); }
+
+.client-map {
+  height: 180px;
+  margin-bottom: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  /* Leaflet panes use z-index up to 1000: keep them under the app header */
+  isolation: isolate;
+}
+
+.client-form-missing {
+  margin: var(--space-2) 0 0;
+  text-align: center;
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+
+@media (max-width: 900px) {
+  .clients-page {
+    padding: var(--space-4);
+  }
+
+  .clients-page .filters-bar .form-input {
+    max-width: none;
+  }
+}
