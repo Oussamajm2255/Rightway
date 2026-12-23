@@ -14,6 +14,55 @@
   font-weight: var(--weight-medium);
 }
 
+.client-photos-link {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-weight: var(--weight-medium);
+  text-align: inherit;
+  color: var(--color-primary);
+  cursor: pointer;
+}
+
+.client-photos-link:hover { text-decoration: underline; }
+
+.modal-card.store-photos-card { max-width: 760px; }
+
+.store-photos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.store-photo { margin: 0; }
+
+.store-photo img,
+.store-photo-empty {
+  display: block;
+  width: 100%;
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-hover);
+}
+
+.store-photo-empty {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 3 / 4;
+  padding: var(--space-4);
+  text-align: center;
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+
+.store-photo figcaption {
+  margin-top: var(--space-2);
+  text-align: center;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+
 .clients-page .td-actions svg {
   flex: none;
   max-width: none;
@@ -146,6 +195,69 @@
   border-radius: var(--radius-lg);
   /* Leaflet panes use z-index up to 1000: keep them under the app header */
   isolation: isolate;
+}
+
+.photo-tiles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+}
+
+.photo-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  aspect-ratio: 3 / 4;
+  max-height: 260px;
+  width: 100%;
+  padding: var(--space-3);
+  overflow: hidden;
+  border: 1.5px dashed var(--color-border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  font: inherit;
+  color: var(--color-text);
+  text-align: center;
+  cursor: pointer;
+}
+
+.photo-tile svg {
+  margin-bottom: var(--space-1);
+  color: var(--color-primary);
+}
+
+.photo-tile-hint {
+  font-size: var(--text-xs);
+  line-height: 1.35;
+  color: var(--color-text-secondary);
+}
+
+.photo-tile.has-photo {
+  padding: 0;
+  border: 1px solid var(--color-border);
+}
+
+.photo-tile img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.photo-tile-bar {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: rgba(0, 0, 0, 0.62);
+  font-size: var(--text-xs);
+  color: #fff;
 }
 
 .client-form-missing {

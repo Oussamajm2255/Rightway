@@ -1,0 +1,120 @@
+.modal-overlay.photo-overlay {
+  align-items: stretch;
+  padding: 0;
+  background: #000;
+}
+
+.photo-overlay::before { display: none; }
+
+.photo-camera {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  color: #fff;
+}
+
+.photo-camera-top {
+  padding: calc(env(safe-area-inset-top, 0px) + var(--space-4)) var(--space-4) var(--space-3);
+  text-align: center;
+}
+
+.photo-camera-top h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+  color: inherit;
+}
+
+.photo-camera-top p {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-sm);
+  opacity: 0.8;
+}
+
+.photo-camera-view {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+/* The whole frame is shown: what you see is what is saved */
+.photo-camera-view video,
+.photo-camera-view img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+}
+
+.photo-camera-blocked {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-5);
+  height: 100%;
+  max-width: 360px;
+  margin: 0 auto;
+  padding: var(--space-4);
+  text-align: center;
+}
+
+.photo-camera-blocked p {
+  margin: 0;
+}
+
+.photo-camera-blocked label {
+  position: relative;
+  overflow: hidden;
+}
+
+.photo-camera-blocked input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.photo-camera-actions {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 112px;
+  padding: var(--space-4) var(--space-4) calc(env(safe-area-inset-bottom, 0px) + var(--space-4));
+}
+
+.photo-camera-actions.is-choice {
+  grid-template-columns: 1fr 1fr;
+  width: 100%;
+  max-width: 480px;
+  margin: 0 auto;
+}
+
+.photo-camera-plain {
+  background: transparent;
+  border-color: rgba(255, 255, 255, 0.45);
+  color: #fff;
+}
+
+.photo-camera-actions:not(.is-choice) .photo-camera-plain {
+  justify-self: start;
+  border-color: transparent;
+}
+
+.photo-shutter {
+  width: 72px;
+  height: 72px;
+  padding: 0;
+  border: 4px solid #000;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 3px #fff;
+  cursor: pointer;
+  transition: transform var(--transition-fast);
+}
+
+.photo-shutter:active { transform: scale(0.92); }
+.photo-shutter:disabled { opacity: 0.35; }
+.photo-shutter:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 5px; }

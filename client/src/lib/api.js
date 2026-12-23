@@ -114,6 +114,15 @@ export async function apiGet(endpoint) {
   return res.json();
 }
 
+export async function apiGetBlob(endpoint) {
+  const res = await withRetry(() => request(endpoint));
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw apiError(res, data);
+  }
+  return res.blob();
+}
+
 export async function apiPost(endpoint, body) {
   const res = await request(endpoint, { method: 'POST', body });
   const data = await res.json();

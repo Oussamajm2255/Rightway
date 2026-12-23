@@ -27,6 +27,8 @@ export default function PullToRefresh({ onRefresh, children }) {
       if (refreshing.current) return;
       // Only intercept pulls when the page is scrolled to the very top.
       if (window.scrollY > 2) return;
+      // The refresh reloads the app: not over a form that would be lost.
+      if (e.target.closest('[data-no-pull-refresh]')) return;
       // Only track the first finger.
       if (touchId.current !== null) return;
       touchId.current = e.changedTouches[0].identifier;

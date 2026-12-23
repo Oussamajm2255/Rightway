@@ -5,6 +5,7 @@ import { apiGet, apiPost } from '../lib/api';
 import { formatDate, formatDateTime } from '../lib/utils';
 import { useToast } from '../context/ToastContext';
 import { mapUrl } from '../lib/geo';
+import ClientPhotosModal from '../components/ClientPhotosModal';
 import ClientsTabs from '../components/ClientsTabs';
 import CommercialFilter from '../components/CommercialFilter';
 import Pager from '../components/Pager';
@@ -39,7 +40,7 @@ function DeleteClientModal({ client, onClose, onDeleted }) {
           <p>Ticket {client.barcode}, commercial {client.commercial_name}</p>
         </div>
         <p className="modal-warning">
-          Le magasin et l'historique de ses visites seront supprimés définitivement. Son ticket redeviendra disponible pour {client.commercial_name}.
+          Le magasin, ses photos et l'historique de ses visites seront supprimés définitivement. Son ticket redeviendra disponible pour {client.commercial_name}.
         </p>
         {error && <div className="login-error" role="alert">{error}</div>}
         <form onSubmit={handleSubmit}>
@@ -71,6 +72,7 @@ function ClientsPage() {
   const [page, setPage] = useState(1);
   const [error, setError] = useState('');
   const [deletingClient, setDeletingClient] = useState(null);
+  const [photosOf, setPhotosOf] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
@@ -154,7 +156,7 @@ function ClientsPage() {
               <tr>
                 <th>Magasin</th><th>Adresse</th><th>Code-barres</th>
                 {isAdmin && <th>Commercial</th>}
-                <th>Position</th><th>Enregistré le</th><th>Dernière visite</th>
+                <th>Photos</th><th>Position</th><th>Enregistré le</th><th>Dernière visite</th>
                 {isAdmin && <th aria-label="Actions" />}
               </tr>
             </thead>
@@ -165,6 +167,11 @@ function ClientsPage() {
                   <td data-label="Adresse">{c.address}</td>
                   <td className="td-code" data-label="Code-barres">{c.barcode}</td>
                   {isAdmin && <td data-label="Commercial">{c.commercial_name}</td>}
+                  <td data-label="Photos">
+                    {c.has_photos
+                      ? <button type="button" className="client-photos-link" onClick={() => setPhotosOf(c)}>Voir les photos</button>
+                      : 'Aucune'}
+                  </td>
                   <td data-label="Position">
                     <a className="client-map-link" href={mapUrl(c)} target="_blank" rel="noopener noreferrer">
                       Voir sur la carte{c.location_accuracy > 100 ? ` (± ${c.location_accuracy} m)` : ''}
@@ -193,6 +200,8 @@ function ClientsPage() {
       )}
 
       {data && <Pager page={page} total={data.total} pageSize={data.page_size} onChange={setPage} />}
+
+      {photosOf && <ClientPhotosModal client={photosOf} onClose={() => setPhotosOf(null)} />}
 
       {deletingClient && (
         <DeleteClientModal client={deletingClient} onClose={() => setDeletingClient(null)} onDeleted={handleDeleted} />

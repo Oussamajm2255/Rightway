@@ -30,7 +30,9 @@ async function ticketError(code, commercial_id) {
   return null;
 }
 
-async function create({ name, address, barcode, latitude, longitude, location_accuracy, commercial_id }) {
+async function create({
+  name, address, barcode, latitude, longitude, location_accuracy, photo_outside, photo_inside, commercial_id,
+}) {
   const refused = await ticketError(barcode, commercial_id);
   if (refused) return refused;
 
@@ -44,9 +46,13 @@ async function create({ name, address, barcode, latitude, longitude, location_ac
      ), first_visit AS (
        INSERT INTO client_visits (client_id, commercial_id, latitude, longitude, location_accuracy, distance_m, is_first, visited_at)
        SELECT id, commercial_id, latitude, longitude, location_accuracy, 0, true, created_at FROM new_client
+     ), photos AS (
+       INSERT INTO client_photos (client_id, kind, image)
+       SELECT c.id, p.kind, p.image
+       FROM new_client c CROSS JOIN (VALUES ('outside', $8::bytea), ('inside', $9::bytea)) AS p(kind, image)
      )
      SELECT * FROM new_client`,
-    [name, address, barcode, latitude, longitude, location_accuracy ?? null, commercial_id]
+    [name, address, barcode, latitude, longitude, location_accuracy ?? null, commercial_id, photo_outside, photo_inside]
   );
   return client ? { client } : ticketError(barcode, commercial_id);
 }
@@ -68,7 +74,8 @@ async function findPage({ commercial_id, search, limit, offset }) {
     pool.query(
       `SELECT c.id, c.name, c.address, c.barcode, c.latitude, c.longitude, c.location_accuracy,
               c.commercial_id, u.full_name AS commercial_name, c.created_at,
-              v.visit_count, v.last_visit_at
+              v.visit_count, v.last_visit_at,
+              EXISTS (SELECT 1 FROM client_photos p WHERE p.client_id = c.id) AS has_photos
        FROM clients c
        JOIN users u ON u.id = c.commercial_id
        CROSS JOIN LATERAL (
@@ -85,13 +92,23 @@ async function findPage({ commercial_id, search, limit, offset }) {
   return { clients: rows, total };
 }
 
+/** One photo of a store as a JPEG buffer, or null. commercial_id limits it to their own stores. */
+async function findPhoto({ id, kind, commercial_id }) {
+  const { rows: [photo] } = await pool.query(
+    `SELECT p.image FROM client_photos p JOIN clients c ON c.id = p.client_id
+     WHERE c.id = $1 AND p.kind = $2 AND ($3::uuid IS NULL OR c.commercial_id = $3)`,
+    [id, kind, commercial_id ?? null]
+  );
+  return photo ? photo.image : null;
+}
+
 /**
  * The ticket stays in client_tickets with the same owner, so its commercial can use it again.
- * The store's visits are deleted with it.
+ * The store's photos and visits are deleted with it.
  */
 async function remove(id) {
   const { rows: [client] } = await pool.query('DELETE FROM clients WHERE id = $1 RETURNING id, name, barcode', [id]);
   return client || null;
 }
 
-module.exports = { findByTicket, ticketError, create, findPage, remove };
+module.exports = { findByTicket, ticketError, create, findPage, findPhoto, remove };

@@ -349,6 +349,14 @@ CREATE TABLE IF NOT EXISTS clients (
 
 CREATE INDEX IF NOT EXISTS idx_clients_commercial ON clients(commercial_id);
 
+-- Photos taken when registering the store, as JPEG files
+CREATE TABLE IF NOT EXISTS client_photos (
+  client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  kind VARCHAR(10) NOT NULL CHECK (kind IN ('outside', 'inside')),
+  image BYTEA NOT NULL,
+  PRIMARY KEY (client_id, kind)
+);
+
 -- One row per ticket scan in a store; is_first is the registration itself
 CREATE TABLE IF NOT EXISTS client_visits (
   id SERIAL PRIMARY KEY,

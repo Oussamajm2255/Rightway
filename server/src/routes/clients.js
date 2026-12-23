@@ -2,10 +2,10 @@ const express = require('express');
 const router = express.Router();
 const { authenticate, authorize } = require('../middleware/auth');
 const {
-  createClientRules, listClientsRules, deleteClientRules, recordVisitRules, listVisitsRules,
+  createClientRules, photoOfClientRules, listClientsRules, deleteClientRules, recordVisitRules, listVisitsRules,
 } = require('../validators/client');
 const {
-  listClients, checkTicket, createClient, deleteClient, getStoreByTicket, recordVisit, listVisits,
+  listClients, checkTicket, createClient, getClientPhoto, deleteClient, getStoreByTicket, recordVisit, listVisits,
 } = require('../controllers/clients');
 
 router.use(authenticate);
@@ -27,6 +27,9 @@ router.post('/visits', authorize('COMMERCIAL'), recordVisitRules, recordVisit);
 
 // POST /api/clients
 router.post('/', authorize('COMMERCIAL'), createClientRules, createClient);
+
+// GET /api/clients/:id/photos/:kind — outside or inside, as a JPEG
+router.get('/:id/photos/:kind', authorize('SUPER_ADMIN', 'COMMERCIAL'), photoOfClientRules, getClientPhoto);
 
 // POST /api/clients/:id/delete — asks for the password, like prélèvements
 router.post('/:id/delete', authorize('SUPER_ADMIN'), deleteClientRules, deleteClient);

@@ -54,14 +54,39 @@ async function createClient(req, res) {
     if (!errors.isEmpty()) {
       return res.status(400).json({ error: errors.array()[0].msg });
     }
-    const { name, address, barcode, latitude, longitude, location_accuracy } = req.body;
+    const {
+      name, address, barcode, latitude, longitude, location_accuracy, photo_outside, photo_inside,
+    } = req.body;
     const result = await clientModel.create({
-      name, address, barcode, latitude, longitude, location_accuracy, commercial_id: req.user.id,
+      name, address, barcode, latitude, longitude, location_accuracy, photo_outside, photo_inside,
+      commercial_id: req.user.id,
     });
     if (result.error) return res.status(result.status).json({ error: result.error });
     res.status(201).json({ client: result.client });
   } catch (err) {
     console.error('createClient error:', err);
+    res.status(500).json({ error: 'Erreur interne du serveur' });
+  }
+}
+
+/**
+ * GET /api/clients/:id/photos/:kind (outside or inside)
+ * A commercial only sees the photos of their own stores.
+ */
+async function getClientPhoto(req, res) {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({ error: errors.array()[0].msg });
+    }
+    const { id, kind } = req.params;
+    const commercial_id = req.user.role === 'COMMERCIAL' ? req.user.id : null;
+    const image = await clientModel.findPhoto({ id, kind, commercial_id });
+    if (!image) return res.status(404).json({ error: 'Photo introuvable.' });
+    // no-cache: the browser keeps it but checks access again before each use
+    res.set('Cache-Control', 'private, no-cache').type('jpeg').send(image);
+  } catch (err) {
+    console.error('getClientPhoto error:', err);
     res.status(500).json({ error: 'Erreur interne du serveur' });
   }
 }
@@ -149,5 +174,5 @@ async function listVisits(req, res) {
 }
 
 module.exports = {
-  listClients, checkTicket, createClient, deleteClient, getStoreByTicket, recordVisit, listVisits,
+  listClients, checkTicket, createClient, getClientPhoto, deleteClient, getStoreByTicket, recordVisit, listVisits,
 };

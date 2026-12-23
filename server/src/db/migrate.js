@@ -262,6 +262,14 @@ const migrations = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_clients_commercial ON clients(commercial_id)`,
 
+  // Photos taken when registering the store, as JPEG files
+  `CREATE TABLE IF NOT EXISTS client_photos (
+    client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+    kind VARCHAR(10) NOT NULL CHECK (kind IN ('outside', 'inside')),
+    image BYTEA NOT NULL,
+    PRIMARY KEY (client_id, kind)
+  )`,
+
   // Visits: one row per ticket scan in a store. Registering a store is its first
   // visit, so stores registered before this table existed get theirs here.
   `CREATE TABLE IF NOT EXISTS client_visits (

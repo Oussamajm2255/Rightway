@@ -5,7 +5,9 @@ import 'leaflet/dist/leaflet.css';
 import { apiGet, apiPost } from '../lib/api';
 import getPrecisePosition from '../lib/precisePosition';
 import useTicketCode from '../lib/useTicketCode';
+import { STORE_PHOTOS } from '../lib/photo';
 import TicketCodeField from '../components/TicketCodeField';
+import StorePhotosField from '../components/StorePhotosField';
 import { useToast } from '../context/ToastContext';
 import haptics from '../lib/haptics';
 import './ClientsPage.css';
@@ -59,6 +61,7 @@ function NewClientPage() {
   const [position, setPosition] = useState(null);
   const [locating, setLocating] = useState(false);
   const [locationError, setLocationError] = useState('');
+  const [photos, setPhotos] = useState({}); // { outside, inside }
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -85,6 +88,7 @@ function NewClientPage() {
     name.trim().length < 2 && 'le nom',
     address.trim().length < 3 && 'l\'adresse',
     !position && 'la localisation',
+    ...STORE_PHOTOS.map(({ kind, missing: label }) => !photos[kind] && label),
   ].filter(Boolean);
 
   async function handleSubmit(e) {
@@ -100,6 +104,8 @@ function NewClientPage() {
         latitude: position.latitude,
         longitude: position.longitude,
         location_accuracy: position.accuracy,
+        photo_outside: photos.outside,
+        photo_inside: photos.inside,
       });
       haptics.success();
       toast.success(`${name.trim()} est enregistré.`);
@@ -111,7 +117,7 @@ function NewClientPage() {
   }
 
   return (
-    <div className="clients-page client-form-page">
+    <div className="clients-page client-form-page" data-no-pull-refresh>
       <div className="brand-masthead">
         <div>
           <h1 className="page-title">Nouveau client</h1>
@@ -147,6 +153,8 @@ function NewClientPage() {
               : <p className="field-status is-ok" role="status">Position enregistrée (± {Math.round(position.accuracy)} m)</p>
           )}
         </div>
+
+        <StorePhotosField photos={photos} onChange={setPhotos} />
 
         {error && <div className="error-banner" role="alert">{error}</div>}
 
