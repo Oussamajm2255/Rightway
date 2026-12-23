@@ -8,3 +8,6 @@ dist/
 android/app/src/main/assets/public/
 android/capacitor-cordova-android-plugins/
 android/capacitor.settings.gradle
+
+# Printed store tickets and the list of who holds which code
+tickets-el-almess/
