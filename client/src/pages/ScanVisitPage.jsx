@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiGet, apiPost } from '../lib/api';
 import getPrecisePosition from '../lib/precisePosition';
@@ -25,11 +25,18 @@ async function findStore(code) {
 function VisitFlow({ onAgain }) {
   const { code, ticket, changeCode, recheck } = useTicketCode(findStore);
   const [visit, setVisit] = useState({ step: 'locating' }); // locating | saving | done | failed
+  const search = useRef(null);
+
+  useEffect(() => () => search.current?.abort(), []);
 
   async function recordVisit() {
+    search.current = new AbortController();
     try {
       setVisit({ step: 'locating' });
-      const position = await getPrecisePosition();
+      const position = await getPrecisePosition({
+        signal: search.current.signal,
+        onSlow: () => setVisit({ step: 'locating', slow: true }),
+      });
       setVisit({ step: 'saving' });
       const result = await apiPost('/clients/visits', {
         barcode: code,
@@ -40,7 +47,7 @@ function VisitFlow({ onAgain }) {
       haptics.success();
       setVisit({ step: 'done', ...result });
     } catch (err) {
-      setVisit({ step: 'failed', message: err.message });
+      setVisit({ step: 'failed', message: err.message, action: err.action });
     }
   }
 
@@ -72,7 +79,11 @@ function VisitFlow({ onAgain }) {
         <p className="visit-store">{ticket.client.name}</p>
         <p className="visit-address">{ticket.client.address}</p>
         <div role="status">
-          {step === 'locating' && <p className="visit-state">Recherche de votre position…</p>}
+          {step === 'locating' && (
+            <p className="visit-state">
+              Recherche de votre position…{visit.slow && ' Rapprochez-vous de l\'entrée pour aider le GPS.'}
+            </p>
+          )}
           {step === 'saving' && <p className="visit-state">Enregistrement de la visite…</p>}
           {step === 'done' && (
             <p className="visit-state is-done">
@@ -90,7 +101,7 @@ function VisitFlow({ onAgain }) {
         )}
       </div>
       {step === 'failed' && (
-        <button type="button" className="btn btn-primary btn-lg btn-full" onClick={recordVisit}>Réessayer</button>
+        <button type="button" className="btn btn-primary btn-lg btn-full" onClick={recordVisit}>{visit.action || 'Réessayer'}</button>
       )}
       {step === 'done' && (
         <button type="button" className="btn btn-primary btn-lg btn-full" onClick={onAgain}>Scanner un autre magasin</button>

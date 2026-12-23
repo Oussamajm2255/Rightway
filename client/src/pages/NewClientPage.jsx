@@ -1,18 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { MapContainer, TileLayer, Circle, CircleMarker } from 'react-leaflet';
-import 'leaflet/dist/leaflet.css';
 import { apiGet, apiPost } from '../lib/api';
-import getPrecisePosition from '../lib/precisePosition';
 import useTicketCode from '../lib/useTicketCode';
 import { STORE_PHOTOS } from '../lib/photo';
 import TicketCodeField from '../components/TicketCodeField';
+import PositionField from '../components/PositionField';
 import StorePhotosField from '../components/StorePhotosField';
 import { useToast } from '../context/ToastContext';
 import haptics from '../lib/haptics';
 import './ClientsPage.css';
-
-const IMPRECISE_M = 100;
 
 async function checkTicket(code) {
   try {
@@ -25,31 +21,6 @@ async function checkTicket(code) {
   }
 }
 
-function PositionMap({ position }) {
-  const center = [position.latitude, position.longitude];
-  return (
-    <MapContainer
-      key={center.join()}
-      center={center}
-      zoom={position.accuracy > IMPRECISE_M ? 14 : 17}
-      className="client-map"
-      zoomControl={false}
-      dragging={false}
-      touchZoom={false}
-      doubleClickZoom={false}
-      scrollWheelZoom={false}
-      keyboard={false}
-    >
-      <TileLayer
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-      />
-      <Circle center={center} radius={position.accuracy} pathOptions={{ color: '#047857', weight: 1, fillOpacity: 0.12 }} />
-      <CircleMarker center={center} radius={8} pathOptions={{ color: '#fff', weight: 3, fillColor: '#047857', fillOpacity: 1 }} />
-    </MapContainer>
-  );
-}
-
 function NewClientPage() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -59,8 +30,6 @@ function NewClientPage() {
   const [name, setName] = useState('');
   const [address, setAddress] = useState('');
   const [position, setPosition] = useState(null);
-  const [locating, setLocating] = useState(false);
-  const [locationError, setLocationError] = useState('');
   const [photos, setPhotos] = useState({}); // { outside, inside }
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -69,19 +38,6 @@ function NewClientPage() {
   useEffect(() => {
     if (location.state?.code) changeCode(location.state.code);
   }, []);
-
-  async function locate() {
-    setLocating(true);
-    setLocationError('');
-    try {
-      setPosition(await getPrecisePosition());
-      haptics.success();
-    } catch (err) {
-      setLocationError(err.message);
-    } finally {
-      setLocating(false);
-    }
-  }
 
   const missing = [
     ticket.status !== 'ok' && 'le ticket',
@@ -140,19 +96,7 @@ function NewClientPage() {
             onChange={(e) => setAddress(e.target.value)} placeholder="Rue, quartier, ville" />
         </div>
 
-        <div className="form-group">
-          <span className="form-label">Localisation</span>
-          {position && <PositionMap position={position} />}
-          <button type="button" className="btn btn-secondary btn-lg btn-full" onClick={locate} disabled={locating}>
-            {locating ? 'Recherche de la position…' : position ? 'Reprendre la position' : 'Prendre la position du magasin'}
-          </button>
-          {locationError && <p className="field-status is-refused" role="alert">{locationError}</p>}
-          {position && !locating && !locationError && (
-            position.accuracy > IMPRECISE_M
-              ? <p className="field-status is-warning" role="status">Position peu précise (± {Math.round(position.accuracy)} m). Sortez devant le magasin et reprenez-la.</p>
-              : <p className="field-status is-ok" role="status">Position enregistrée (± {Math.round(position.accuracy)} m)</p>
-          )}
-        </div>
+        <PositionField position={position} onChange={setPosition} />
 
         <StorePhotosField photos={photos} onChange={setPhotos} />
 
