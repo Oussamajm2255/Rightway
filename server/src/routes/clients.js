@@ -1,8 +1,12 @@
 const express = require('express');
 const router = express.Router();
 const { authenticate, authorize } = require('../middleware/auth');
-const { createClientRules, listClientsRules, deleteClientRules } = require('../validators/client');
-const { listClients, checkTicket, createClient, deleteClient } = require('../controllers/clients');
+const {
+  createClientRules, listClientsRules, deleteClientRules, recordVisitRules, listVisitsRules,
+} = require('../validators/client');
+const {
+  listClients, checkTicket, createClient, deleteClient, getStoreByTicket, recordVisit, listVisits,
+} = require('../controllers/clients');
 
 router.use(authenticate);
 
@@ -11,6 +15,15 @@ router.get('/', authorize('SUPER_ADMIN', 'COMMERCIAL'), listClientsRules, listCl
 
 // GET /api/clients/tickets/:code
 router.get('/tickets/:code', authorize('COMMERCIAL'), checkTicket);
+
+// GET /api/clients/tickets/:code/store
+router.get('/tickets/:code/store', authorize('COMMERCIAL'), getStoreByTicket);
+
+// GET /api/clients/visits — one day of visits, every commercial's for the SUPER_ADMIN
+router.get('/visits', authorize('SUPER_ADMIN', 'COMMERCIAL'), listVisitsRules, listVisits);
+
+// POST /api/clients/visits
+router.post('/visits', authorize('COMMERCIAL'), recordVisitRules, recordVisit);
 
 // POST /api/clients
 router.post('/', authorize('COMMERCIAL'), createClientRules, createClient);

@@ -2,11 +2,13 @@ import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { apiGet, apiPost } from '../lib/api';
-import { formatDateTime } from '../lib/utils';
+import { formatDate, formatDateTime } from '../lib/utils';
 import { useToast } from '../context/ToastContext';
+import { mapUrl } from '../lib/geo';
+import ClientsTabs from '../components/ClientsTabs';
+import CommercialFilter from '../components/CommercialFilter';
+import Pager from '../components/Pager';
 import './ClientsPage.css';
-
-const mapUrl = (c) => `https://www.google.com/maps/search/?api=1&query=${Number(c.latitude)},${Number(c.longitude)}`;
 
 function DeleteClientModal({ client, onClose, onDeleted }) {
   const [password, setPassword] = useState('');
@@ -37,7 +39,7 @@ function DeleteClientModal({ client, onClose, onDeleted }) {
           <p>Ticket {client.barcode}, commercial {client.commercial_name}</p>
         </div>
         <p className="modal-warning">
-          Le magasin sera supprimé définitivement. Son ticket redeviendra disponible pour {client.commercial_name}.
+          Le magasin et l'historique de ses visites seront supprimés définitivement. Son ticket redeviendra disponible pour {client.commercial_name}.
         </p>
         {error && <div className="login-error" role="alert">{error}</div>}
         <form onSubmit={handleSubmit}>
@@ -64,18 +66,12 @@ function ClientsPage() {
   const isAdmin = user.role === 'SUPER_ADMIN';
 
   const [data, setData] = useState(null); // { clients, total, page, page_size }
-  const [commercials, setCommercials] = useState([]);
   const [search, setSearch] = useState('');
   const [commercialId, setCommercialId] = useState('');
   const [page, setPage] = useState(1);
   const [error, setError] = useState('');
   const [deletingClient, setDeletingClient] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
-
-  useEffect(() => {
-    if (!isAdmin) return;
-    apiGet('/users?role=COMMERCIAL').then((d) => setCommercials(d.users)).catch(() => {});
-  }, [isAdmin]);
 
   useEffect(() => {
     let stale = false;
@@ -104,7 +100,6 @@ function ClientsPage() {
   }
 
   const filtered = Boolean(search.trim() || commercialId);
-  const totalPages = data ? Math.ceil(data.total / data.page_size) : 0;
 
   return (
     <div className="clients-page">
@@ -115,8 +110,15 @@ function ClientsPage() {
             {data ? `${data.total} magasin${data.total > 1 ? 's' : ''}` : 'Magasins enregistrés'}
           </p>
         </div>
-        {!isAdmin && <Link to="/clients/nouveau" className="btn btn-primary">Nouveau client</Link>}
+        {!isAdmin && (
+          <div className="clients-actions">
+            <Link to="/clients/scanner" className="btn btn-primary">Scanner une visite</Link>
+            <Link to="/clients/nouveau" className="btn btn-outline">Nouveau client</Link>
+          </div>
+        )}
       </div>
+
+      <ClientsTabs />
 
       <div className="filters-bar">
         <input
@@ -128,11 +130,7 @@ function ClientsPage() {
           aria-label="Rechercher un client"
         />
         {isAdmin && (
-          <select className="form-input" value={commercialId} aria-label="Commercial"
-            onChange={(e) => { setCommercialId(e.target.value); setPage(1); }}>
-            <option value="">Tous les commerciaux</option>
-            {commercials.map((c) => <option key={c.id} value={c.id}>{c.full_name}</option>)}
-          </select>
+          <CommercialFilter value={commercialId} onChange={(id) => { setCommercialId(id); setPage(1); }} />
         )}
       </div>
 
@@ -156,7 +154,7 @@ function ClientsPage() {
               <tr>
                 <th>Magasin</th><th>Adresse</th><th>Code-barres</th>
                 {isAdmin && <th>Commercial</th>}
-                <th>Position</th><th>Enregistré le</th>
+                <th>Position</th><th>Enregistré le</th><th>Dernière visite</th>
                 {isAdmin && <th aria-label="Actions" />}
               </tr>
             </thead>
@@ -172,7 +170,10 @@ function ClientsPage() {
                       Voir sur la carte{c.location_accuracy > 100 ? ` (± ${c.location_accuracy} m)` : ''}
                     </a>
                   </td>
-                  <td className="td-date" data-label="Enregistré le">{formatDateTime(c.created_at)}</td>
+                  <td className="td-date" data-label="Enregistré le">{formatDate(c.created_at)}</td>
+                  <td className="td-date" data-label="Dernière visite">
+                    <span>{formatDateTime(c.last_visit_at)}<br />{c.visit_count} visite{c.visit_count > 1 ? 's' : ''}</span>
+                  </td>
                   {isAdmin && (
                     <td className="td-actions">
                       <button type="button" className="btn btn-sm btn-outline-danger" title="Supprimer"
@@ -191,13 +192,7 @@ function ClientsPage() {
         </div>
       )}
 
-      {totalPages > 1 && (
-        <div className="clients-pager">
-          <button type="button" className="btn btn-secondary" disabled={page <= 1} onClick={() => setPage(page - 1)}>Précédent</button>
-          <span>Page {page} sur {totalPages}</span>
-          <button type="button" className="btn btn-secondary" disabled={page >= totalPages} onClick={() => setPage(page + 1)}>Suivant</button>
-        </div>
-      )}
+      {data && <Pager page={page} total={data.total} pageSize={data.page_size} onChange={setPage} />}
 
       {deletingClient && (
         <DeleteClientModal client={deletingClient} onClose={() => setDeletingClient(null)} onDeleted={handleDeleted} />

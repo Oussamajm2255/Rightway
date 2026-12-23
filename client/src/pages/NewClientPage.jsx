@@ -1,17 +1,27 @@
-import { useState, useRef, lazy, Suspense } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { MapContainer, TileLayer, Circle, CircleMarker } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import { apiGet, apiPost } from '../lib/api';
 import getPrecisePosition from '../lib/precisePosition';
-import { cleanTicketCode, isTicketCode, TICKET_LENGTH } from '../lib/ticketCode';
+import useTicketCode from '../lib/useTicketCode';
+import TicketCodeField from '../components/TicketCodeField';
 import { useToast } from '../context/ToastContext';
 import haptics from '../lib/haptics';
 import './ClientsPage.css';
 
-const BarcodeScanner = lazy(() => import('../components/BarcodeScanner'));
-
 const IMPRECISE_M = 100;
+
+async function checkTicket(code) {
+  try {
+    await apiGet(`/clients/tickets/${code}`);
+    return { status: 'ok', message: 'Ticket valide' };
+  } catch (err) {
+    return err.status >= 400 && err.status < 500
+      ? { status: 'refused', message: err.message }
+      : { status: 'ok', message: 'Pas de connexion : le ticket sera vérifié à l\'enregistrement.' };
+  }
+}
 
 function PositionMap({ position }) {
   const center = [position.latitude, position.longitude];
@@ -40,43 +50,22 @@ function PositionMap({ position }) {
 
 function NewClientPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const toast = useToast();
 
-  const [code, setCode] = useState('');
-  const [ticket, setTicket] = useState({ status: 'empty' }); // empty | checking | ok | refused
+  const { code, ticket, changeCode } = useTicketCode(checkTicket);
   const [name, setName] = useState('');
   const [address, setAddress] = useState('');
   const [position, setPosition] = useState(null);
   const [locating, setLocating] = useState(false);
   const [locationError, setLocationError] = useState('');
-  const [scanning, setScanning] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const latestCode = useRef('');
 
-  async function changeCode(raw) {
-    const value = cleanTicketCode(raw);
-    if (value === latestCode.current) return;
-    latestCode.current = value;
-    setCode(value);
-    setError('');
-    if (value.length < TICKET_LENGTH) { setTicket({ status: 'empty' }); return; }
-    if (!isTicketCode(value)) {
-      setTicket({ status: 'refused', message: 'Le code doit commencer par EL suivi de 6 chiffres.' });
-      return;
-    }
-
-    setTicket({ status: 'checking', message: 'Vérification du ticket…' });
-    let next = { status: 'ok', message: 'Ticket valide' };
-    try {
-      await apiGet(`/clients/tickets/${value}`);
-    } catch (err) {
-      next = err.status >= 400 && err.status < 500
-        ? { status: 'refused', message: err.message }
-        : { status: 'ok', message: 'Pas de connexion : le ticket sera vérifié à l\'enregistrement.' };
-    }
-    if (latestCode.current === value) setTicket(next);
-  }
+  // Arriving from a visit scan of a ticket that is not used yet
+  useEffect(() => {
+    if (location.state?.code) changeCode(location.state.code);
+  }, []);
 
   async function locate() {
     setLocating(true);
@@ -131,28 +120,7 @@ function NewClientPage() {
       </div>
 
       <form className="client-form" onSubmit={handleSubmit} noValidate>
-        <div className="form-group">
-          <label className="form-label" htmlFor="client-code">Code-barres du ticket</label>
-          <button type="button" className="btn btn-secondary btn-lg btn-full" onClick={() => setScanning(true)}>
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
-              <path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3M8 8v8M12 8v8M16 8v8" />
-            </svg>
-            Scanner le ticket
-          </button>
-          <input
-            id="client-code"
-            className="form-input client-code-input"
-            value={code}
-            onChange={(e) => changeCode(e.target.value)}
-            placeholder="ou tapez le code : EL010001"
-            autoCapitalize="characters"
-            autoComplete="off"
-            autoCorrect="off"
-            spellCheck={false}
-            aria-describedby="client-code-status"
-          />
-          <p id="client-code-status" className={`field-status is-${ticket.status}`} role="status">{ticket.message}</p>
-        </div>
+        <TicketCodeField code={code} ticket={ticket} onChange={(value) => { setError(''); changeCode(value); }} />
 
         <div className="form-group">
           <label className="form-label" htmlFor="client-name">Nom du magasin</label>
@@ -187,15 +155,6 @@ function NewClientPage() {
         </button>
         {missing.length > 0 && <p className="client-form-missing">Il manque : {missing.join(', ')}</p>}
       </form>
-
-      {scanning && (
-        <Suspense fallback={null}>
-          <BarcodeScanner
-            onScan={(scanned) => { setScanning(false); changeCode(scanned); }}
-            onClose={() => setScanning(false)}
-          />
-        </Suspense>
-      )}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-/* ===== Clients (stores): list and registration form ===== */
+/* ===== Clients (stores): lists, registration form and visit scan ===== */
 .clients-page {
   max-width: 1100px;
   margin: 0 auto;
@@ -23,6 +23,84 @@
 @media (min-width: 901px) {
   .clients-page .td-actions { display: table-cell; }
   .client-delete-label { display: none; }
+}
+
+.clients-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.clients-tabs {
+  display: flex;
+  margin-bottom: var(--space-5);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+.clients-tab {
+  flex: 1;
+  padding: 0.75rem 1rem;
+  border-bottom: 2px solid transparent;
+  text-align: center;
+  text-decoration: none;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  color: var(--color-text-secondary);
+}
+
+.clients-tab:hover {
+  color: var(--color-text);
+}
+
+.clients-tab.active {
+  color: var(--color-primary);
+  background: var(--color-primary-subtle);
+  border-bottom-color: var(--color-primary);
+  font-weight: var(--weight-semibold);
+}
+
+.visit-new {
+  margin-left: var(--space-2);
+}
+
+.visit-card {
+  margin-bottom: var(--space-5);
+  padding: var(--space-6) var(--space-5);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  text-align: center;
+}
+
+.visit-store {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+}
+
+.visit-address {
+  margin: var(--space-1) 0 var(--space-5);
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+
+.visit-state {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+.visit-state.is-done { color: var(--color-success); font-weight: var(--weight-semibold); }
+.visit-state.is-failed { color: var(--color-danger); }
+
+.visit-card .yellow-banner {
+  margin: var(--space-4) 0 0;
+}
+
+.visit-back {
+  margin-top: var(--space-3);
 }
 
 .clients-pager {

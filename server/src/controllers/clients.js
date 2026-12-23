@@ -1,6 +1,7 @@
 const { validationResult } = require('express-validator');
 const pool = require('../db/pool');
 const clientModel = require('../models/client');
+const visitModel = require('../models/clientVisit');
 const { normalizeCode } = require('../validators/client');
 const { verifyPassword } = require('../utils/password');
 
@@ -88,4 +89,65 @@ async function deleteClient(req, res) {
   }
 }
 
-module.exports = { listClients, checkTicket, createClient, deleteClient };
+/**
+ * GET /api/clients/tickets/:code/store
+ * The store behind a scanned ticket; client is null when the ticket is not used yet.
+ */
+async function getStoreByTicket(req, res) {
+  try {
+    const { refused, client } = await clientModel.findByTicket(normalizeCode(req.params.code), req.user.id);
+    if (refused) return res.status(refused.status).json({ error: refused.error });
+    res.json({ client });
+  } catch (err) {
+    console.error('getStoreByTicket error:', err);
+    res.status(500).json({ error: 'Erreur interne du serveur' });
+  }
+}
+
+/**
+ * POST /api/clients/visits
+ */
+async function recordVisit(req, res) {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({ error: errors.array()[0].msg });
+    }
+    const { barcode, latitude, longitude, location_accuracy } = req.body;
+    const result = await visitModel.record({
+      barcode, latitude, longitude, location_accuracy, commercial_id: req.user.id,
+    });
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.status(result.repeated ? 200 : 201).json(result);
+  } catch (err) {
+    console.error('recordVisit error:', err);
+    res.status(500).json({ error: 'Erreur interne du serveur' });
+  }
+}
+
+/**
+ * GET /api/clients/visits
+ * Query: ?date=2026-12-23&commercial_id=...&page=2
+ * A commercial only sees their own visits.
+ */
+async function listVisits(req, res) {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({ error: errors.array()[0].msg });
+    }
+    const { date, page } = req.query;
+    const commercial_id = req.user.role === 'COMMERCIAL' ? req.user.id : req.query.commercial_id;
+    const { visits, total } = await visitModel.findDay({
+      date, commercial_id, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE,
+    });
+    res.json({ visits, total, page, page_size: PAGE_SIZE });
+  } catch (err) {
+    console.error('listVisits error:', err);
+    res.status(500).json({ error: 'Erreur interne du serveur' });
+  }
+}
+
+module.exports = {
+  listClients, checkTicket, createClient, deleteClient, getStoreByTicket, recordVisit, listVisits,
+};

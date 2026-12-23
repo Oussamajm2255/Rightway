@@ -261,6 +261,26 @@ const migrations = [
     created_at TIMESTAMPTZ DEFAULT NOW()
   )`,
   `CREATE INDEX IF NOT EXISTS idx_clients_commercial ON clients(commercial_id)`,
+
+  // Visits: one row per ticket scan in a store. Registering a store is its first
+  // visit, so stores registered before this table existed get theirs here.
+  `CREATE TABLE IF NOT EXISTS client_visits (
+    id SERIAL PRIMARY KEY,
+    client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+    commercial_id UUID NOT NULL REFERENCES users(id),
+    latitude NUMERIC(10, 7) NOT NULL,
+    longitude NUMERIC(10, 7) NOT NULL,
+    location_accuracy INTEGER,
+    distance_m INTEGER NOT NULL,
+    is_first BOOLEAN NOT NULL DEFAULT false,
+    visited_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_client_visits_client ON client_visits(client_id, visited_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_client_visits_date ON client_visits(visited_at DESC)`,
+  `INSERT INTO client_visits (client_id, commercial_id, latitude, longitude, location_accuracy, distance_m, is_first, visited_at)
+   SELECT c.id, c.commercial_id, c.latitude, c.longitude, c.location_accuracy, 0, true, c.created_at
+   FROM clients c
+   WHERE NOT EXISTS (SELECT 1 FROM client_visits v WHERE v.client_id = c.id)`,
 ];
 
 async function runMigrations() {

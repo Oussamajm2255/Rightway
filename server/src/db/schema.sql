@@ -349,6 +349,22 @@ CREATE TABLE IF NOT EXISTS clients (
 
 CREATE INDEX IF NOT EXISTS idx_clients_commercial ON clients(commercial_id);
 
+-- One row per ticket scan in a store; is_first is the registration itself
+CREATE TABLE IF NOT EXISTS client_visits (
+  id SERIAL PRIMARY KEY,
+  client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  commercial_id UUID NOT NULL REFERENCES users(id),
+  latitude NUMERIC(10, 7) NOT NULL,
+  longitude NUMERIC(10, 7) NOT NULL,
+  location_accuracy INTEGER,
+  distance_m INTEGER NOT NULL,
+  is_first BOOLEAN NOT NULL DEFAULT false,
+  visited_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_client_visits_client ON client_visits(client_id, visited_at DESC);
+CREATE INDEX IF NOT EXISTS idx_client_visits_date ON client_visits(visited_at DESC);
+
 -- ============================================================
 -- COMMERCIAL LOCATIONS (real-time GPS tracking)
 -- ============================================================

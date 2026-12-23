@@ -634,6 +634,8 @@ function AppLayout({ children }) {
     if (path.startsWith('/ventes')) return 'Déclaration des ventes';
     if (path.startsWith('/commercials')) return 'Commerciaux';
     if (path.startsWith('/clients/nouveau')) return 'Nouveau client';
+    if (path.startsWith('/clients/scanner')) return 'Nouvelle visite';
+    if (path.startsWith('/clients/visites')) return 'Visites';
     if (path.startsWith('/clients')) return 'Clients';
     if (path.startsWith('/benefits')) return 'Bénéfices & Rentabilité';
     if (path.startsWith('/statistiques')) return 'Statistiques';
