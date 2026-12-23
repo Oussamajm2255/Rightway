@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
 import App from './App';
+import { initBackButton } from './lib/backButton';
 import './styles/index.css';
 
 // ─── Safe-area recalculation (rotation / resize) ───
@@ -52,6 +53,8 @@ try {
 // Keep insets in sync when the viewport changes
 window.addEventListener('resize', applySafeInsets);
 window.addEventListener('orientationchange', () => setTimeout(applySafeInsets, 180));
+
+initBackButton();
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

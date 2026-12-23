@@ -69,14 +69,15 @@
   </div>
   <script>
     var APP_URL = 'https://rightway-production-384a.up.railway.app/';
+    // replace(): this page must not stay in the history, Back would return to it
     function retry() {
       var b = document.getElementById('retry');
       b.classList.add('loading');
       // Small delay so the spinner is visible, then re-attempt the live app.
-      setTimeout(function () { window.location.href = APP_URL; }, 400);
+      setTimeout(function () { window.location.replace(APP_URL); }, 400);
     }
     // Auto-retry once connectivity returns.
-    window.addEventListener('online', function () { window.location.href = APP_URL; });
+    window.addEventListener('online', function () { window.location.replace(APP_URL); });
   </script>
 </body>
 </html>
