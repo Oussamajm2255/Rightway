@@ -1,6 +1,8 @@
 const { validationResult } = require('express-validator');
+const pool = require('../db/pool');
 const clientModel = require('../models/client');
 const { normalizeCode } = require('../validators/client');
+const { verifyPassword } = require('../utils/password');
 
 const PAGE_SIZE = 50;
 
@@ -63,4 +65,27 @@ async function createClient(req, res) {
   }
 }
 
-module.exports = { listClients, checkTicket, createClient };
+/**
+ * POST /api/clients/:id/delete
+ * Body: { password }. Deletes the store for good and frees its ticket.
+ */
+async function deleteClient(req, res) {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({ error: errors.array()[0].msg });
+    }
+    const { rows: [user] } = await pool.query('SELECT password_hash FROM users WHERE id = $1', [req.user.id]);
+    if (!(await verifyPassword(req.body.password, user.password_hash))) {
+      return res.status(400).json({ error: 'Mot de passe incorrect.' });
+    }
+    const client = await clientModel.remove(req.params.id);
+    if (!client) return res.status(404).json({ error: 'Ce client n\'existe plus.' });
+    res.json({ client });
+  } catch (err) {
+    console.error('deleteClient error:', err);
+    res.status(500).json({ error: 'Erreur interne du serveur' });
+  }
+}
+
+module.exports = { listClients, checkTicket, createClient, deleteClient };

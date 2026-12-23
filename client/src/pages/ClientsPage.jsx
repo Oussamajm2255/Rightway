@@ -1,14 +1,66 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { apiGet } from '../lib/api';
+import { apiGet, apiPost } from '../lib/api';
 import { formatDateTime } from '../lib/utils';
+import { useToast } from '../context/ToastContext';
 import './ClientsPage.css';
 
 const mapUrl = (c) => `https://www.google.com/maps/search/?api=1&query=${Number(c.latitude)},${Number(c.longitude)}`;
 
+function DeleteClientModal({ client, onClose, onDeleted }) {
+  const [password, setPassword] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState('');
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    if (deleting) return;
+    setDeleting(true);
+    setError('');
+    try {
+      await apiPost(`/clients/${client.id}/delete`, { password });
+      onDeleted(client);
+    } catch (err) {
+      setError(err.status ? err.message : 'Pas de connexion. Réessayez dès que le réseau revient.');
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <div className="modal-overlay" onClick={() => !deleting && onClose()}>
+      <div className="modal-card" role="dialog" aria-modal="true" aria-labelledby="delete-client-title" onClick={(e) => e.stopPropagation()}>
+        <h2 id="delete-client-title" className="modal-title">Supprimer le client</h2>
+        <div className="modal-summary">
+          <p className="summary-highlight">{client.name}</p>
+          <p>{client.address}</p>
+          <p>Ticket {client.barcode}, commercial {client.commercial_name}</p>
+        </div>
+        <p className="modal-warning">
+          Le magasin sera supprimé définitivement. Son ticket redeviendra disponible pour {client.commercial_name}.
+        </p>
+        {error && <div className="login-error" role="alert">{error}</div>}
+        <form onSubmit={handleSubmit}>
+          <div className="form-group">
+            <label className="form-label" htmlFor="delete-client-password">Votre mot de passe</label>
+            <input id="delete-client-password" type="password" className="form-input" autoComplete="current-password"
+              value={password} onChange={(e) => setPassword(e.target.value)} />
+          </div>
+          <div className="modal-actions">
+            <button type="button" className="btn btn-secondary" onClick={onClose} disabled={deleting}>Annuler</button>
+            <button type="submit" className="btn btn-danger" disabled={!password || deleting}>
+              {deleting ? 'Suppression…' : 'Supprimer'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
 function ClientsPage() {
   const { user } = useAuth();
+  const toast = useToast();
   const isAdmin = user.role === 'SUPER_ADMIN';
 
   const [data, setData] = useState(null); // { clients, total, page, page_size }
@@ -17,6 +69,8 @@ function ClientsPage() {
   const [commercialId, setCommercialId] = useState('');
   const [page, setPage] = useState(1);
   const [error, setError] = useState('');
+  const [deletingClient, setDeletingClient] = useState(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -39,7 +93,15 @@ function ClientsPage() {
       }
     }, search ? 250 : 0);
     return () => { stale = true; clearTimeout(timer); };
-  }, [search, commercialId, page]);
+  }, [search, commercialId, page, reloadKey]);
+
+  function handleDeleted(client) {
+    setDeletingClient(null);
+    toast.success(`${client.name} est supprimé. Le ticket ${client.barcode} est de nouveau disponible.`);
+    // The last store of a page leaves it empty: go back one page
+    if (data.clients.length === 1 && page > 1) setPage(page - 1);
+    else setReloadKey((key) => key + 1);
+  }
 
   const filtered = Boolean(search.trim() || commercialId);
   const totalPages = data ? Math.ceil(data.total / data.page_size) : 0;
@@ -95,6 +157,7 @@ function ClientsPage() {
                 <th>Magasin</th><th>Adresse</th><th>Code-barres</th>
                 {isAdmin && <th>Commercial</th>}
                 <th>Position</th><th>Enregistré le</th>
+                {isAdmin && <th aria-label="Actions" />}
               </tr>
             </thead>
             <tbody>
@@ -110,6 +173,17 @@ function ClientsPage() {
                     </a>
                   </td>
                   <td className="td-date" data-label="Enregistré le">{formatDateTime(c.created_at)}</td>
+                  {isAdmin && (
+                    <td className="td-actions">
+                      <button type="button" className="btn btn-sm btn-outline-danger" title="Supprimer"
+                        aria-label={`Supprimer ${c.name}`} onClick={() => setDeletingClient(c)}>
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                        </svg>
+                        <span className="client-delete-label">Supprimer</span>
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -123,6 +197,10 @@ function ClientsPage() {
           <span>Page {page} sur {totalPages}</span>
           <button type="button" className="btn btn-secondary" disabled={page >= totalPages} onClick={() => setPage(page + 1)}>Suivant</button>
         </div>
+      )}
+
+      {deletingClient && (
+        <DeleteClientModal client={deletingClient} onClose={() => setDeletingClient(null)} onDeleted={handleDeleted} />
       )}
     </div>
   );

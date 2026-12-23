@@ -14,6 +14,17 @@
   font-weight: var(--weight-medium);
 }
 
+.clients-page .td-actions svg {
+  flex: none;
+  max-width: none;
+}
+
+/* Table: bin icon only. Phone cards: icon and label */
+@media (min-width: 901px) {
+  .clients-page .td-actions { display: table-cell; }
+  .client-delete-label { display: none; }
+}
+
 .clients-pager {
   display: flex;
   align-items: center;

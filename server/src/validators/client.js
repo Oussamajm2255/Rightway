@@ -1,4 +1,4 @@
-const { body, query } = require('express-validator');
+const { body, param, query } = require('express-validator');
 
 const normalizeCode = (value) => String(value ?? '').replace(/\s+/g, '').toUpperCase();
 
@@ -32,4 +32,9 @@ const listClientsRules = [
   query('page').default(1).isInt({ min: 1, max: 100000 }).withMessage('Page invalide.').toInt(),
 ];
 
-module.exports = { createClientRules, listClientsRules, normalizeCode };
+const deleteClientRules = [
+  param('id').isInt({ min: 1, max: 2147483647 }).withMessage('Client invalide.').toInt(),
+  body('password', 'Votre mot de passe est requis pour supprimer un client.').isString().notEmpty(),
+];
+
+module.exports = { createClientRules, listClientsRules, deleteClientRules, normalizeCode };

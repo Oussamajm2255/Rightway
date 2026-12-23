@@ -63,4 +63,12 @@ async function findPage({ commercial_id, search, limit, offset }) {
   return { clients: rows, total };
 }
 
-module.exports = { ticketError, create, findPage };
+/**
+ * The ticket stays in client_tickets with the same owner, so its commercial can use it again.
+ */
+async function remove(id) {
+  const { rows: [client] } = await pool.query('DELETE FROM clients WHERE id = $1 RETURNING id, name, barcode', [id]);
+  return client || null;
+}
+
+module.exports = { ticketError, create, findPage, remove };
