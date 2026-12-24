@@ -301,15 +301,18 @@ CREATE TABLE IF NOT EXISTS livraison_retour_en_cours_log (
 CREATE INDEX IF NOT EXISTS idx_retour_en_cours_log_livraison ON livraison_retour_en_cours_log(livraison_id);
 
 -- ============================================================
--- PRODUCTS ADDED TO A LIVRAISON ON THE ROAD (Super Admin confirms)
+-- PRODUCTS ADDED TO A LIVRAISON ON THE ROAD
+-- Super Admin approves (A_RECEVOIR), then the commercial confirms (CONFIRME)
 -- ============================================================
 CREATE TABLE IF NOT EXISTS livraison_ajouts (
   id SERIAL PRIMARY KEY,
   livraison_id UUID NOT NULL REFERENCES livraisons(id) ON DELETE CASCADE,
   requested_by UUID NOT NULL REFERENCES users(id),
   reason TEXT,
-  status VARCHAR(20) NOT NULL DEFAULT 'EN_ATTENTE' CHECK (status IN ('EN_ATTENTE', 'CONFIRME', 'REFUSE')),
+  status VARCHAR(20) NOT NULL DEFAULT 'EN_ATTENTE' CHECK (status IN ('EN_ATTENTE', 'A_RECEVOIR', 'CONFIRME', 'REFUSE')),
   requested_at TIMESTAMPTZ DEFAULT NOW(),
+  approved_by UUID REFERENCES users(id),
+  approved_at TIMESTAMPTZ,
   decided_by UUID REFERENCES users(id),
   decided_at TIMESTAMPTZ,
   decision_note TEXT
@@ -323,7 +326,7 @@ CREATE TABLE IF NOT EXISTS livraison_ajout_items (
 );
 
 CREATE INDEX IF NOT EXISTS idx_livraison_ajouts_livraison ON livraison_ajouts(livraison_id);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_livraison_ajouts_pending ON livraison_ajouts(livraison_id) WHERE status = 'EN_ATTENTE';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_livraison_ajouts_open ON livraison_ajouts(livraison_id) WHERE status IN ('EN_ATTENTE', 'A_RECEVOIR');
 CREATE INDEX IF NOT EXISTS idx_livraison_ajout_items_ajout ON livraison_ajout_items(ajout_id);
 
 -- ============================================================

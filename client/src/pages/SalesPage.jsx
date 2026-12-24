@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { apiGet, apiPost } from '../lib/api';
+import { useRefreshOnNotification } from '../lib/useRefreshOnNotification';
 import { useCategoryPalette } from '../context/CategoryPaletteContext';
 import './SalesPage.css';
 
@@ -54,6 +55,7 @@ function SalesPage() {
   const navigate = useNavigate();
   const { getColor } = useCategoryPalette();
   const [items, setItems] = useState([]);
+  const [ajoutARecevoir, setAjoutARecevoir] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [isOnline, setIsOnline] = useState(navigator.onLine);
@@ -86,6 +88,7 @@ function SalesPage() {
       const data = await apiGet(`/livraisons/${id}/sales`);
       setItems(data.items);
       setCaTotal(data.ca_total);
+      setAjoutARecevoir(data.ajout_a_recevoir);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -94,6 +97,8 @@ function SalesPage() {
   }, [id]);
 
   useEffect(() => { fetchSales(); }, [fetchSales]);
+
+  useRefreshOnNotification(() => { if (navigator.onLine) fetchSales(); });
 
   /* ─── Auto-save interval ─── */
   useEffect(() => {
@@ -337,6 +342,15 @@ function SalesPage() {
           </div>
         </div>
       </div>
+
+      {ajoutARecevoir && (
+        <div className="sales-content">
+          <button type="button" className="sales-ajout-notice" onClick={() => navigate(`/livraisons/${id}`)}>
+            <span><strong>Produits à recevoir</strong>Confirmez-les pour pouvoir les vendre.</span>
+            <span className="sales-ajout-notice-cta">Voir</span>
+          </button>
+        </div>
+      )}
 
       {/* ─── Error ─── */}
       {error && (

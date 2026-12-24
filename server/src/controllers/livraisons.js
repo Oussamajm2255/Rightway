@@ -90,7 +90,8 @@ async function getSales(req, res) {
     if (livraison.commercial_id !== req.user.id) return res.status(403).json({ error: 'Non assignée.' });
     const items = await livraisonModel.getSalesState(req.params.id);
     const ca_total = items.reduce((sum, i) => sum + i.qte_vendue * Number(i.prix_ttc), 0);
-    res.json({ items, ca_total: Number(ca_total.toFixed(3)) });
+    const ajout_a_recevoir = livraison.ajouts.some((a) => a.status === 'A_RECEVOIR');
+    res.json({ items, ca_total: Number(ca_total.toFixed(3)), ajout_a_recevoir });
   } catch (err) { console.error('getSales error:', err); res.status(500).json({ error: 'Erreur interne du serveur' }); }
 }
 
@@ -504,7 +505,8 @@ async function confirmerRetourEnCours(req, res) {
 }
 
 // ============================================================
-// AJOUT DE PRODUITS (EN_COURS, Magasinier asks → Super Admin confirms)
+// AJOUT DE PRODUITS (EN_COURS, Magasinier asks → Super Admin approves →
+// Commercial confirms, and only then does stock move)
 // ============================================================
 
 function describeAjout({ items }) {
@@ -516,13 +518,21 @@ function describeAjout({ items }) {
   };
 }
 
-function notifyLoadChanged(livraison, ajout) {
+const TO_RECEIVE = 'Confirmez leur réception';
+
+function askCommercial(livraison, ajout) {
   const { summary, list } = describeAjout(ajout);
   return notificationModel.create(
     livraison.commercial_id,
-    `Produits ajoutés à votre livraison ${livraison.reference} (${summary}) :\n${list}`,
+    `Produits à recevoir pour votre livraison ${livraison.reference} (${summary}) :\n${list}\n${TO_RECEIVE}.`,
     livraison.id
   );
+}
+
+/** Tell whoever asked for the products, unless they are the one acting. */
+async function notifyRequester(ajout, actor_id, message, livraison_id) {
+  if (ajout.requested_by === actor_id) return;
+  await notificationModel.create(ajout.requested_by, message, livraison_id, null, { mirror: false });
 }
 
 async function demanderAjout(req, res) {
@@ -543,14 +553,14 @@ async function demanderAjout(req, res) {
     }
 
     const isSuperAdmin = req.user.role === 'SUPER_ADMIN';
-    const result = await ajoutModel.create(req.params.id, req.user.id, items, reason?.trim(), { confirmed: isSuperAdmin });
+    const result = await ajoutModel.create(req.params.id, req.user.id, items, reason?.trim(), { approved: isSuperAdmin });
     if (result.error) return res.status(400).json({ error: result.error });
 
     const { ajout } = result;
     const livraison = await livraisonModel.findById(req.params.id);
     if (isSuperAdmin) {
-      await notifyLoadChanged(livraison, ajout);
-      return res.status(201).json({ livraison, message: 'Produits ajoutés à la livraison. Le stock a été ajusté.' });
+      await askCommercial(livraison, ajout);
+      return res.status(201).json({ livraison, message: `Envoyé à ${livraison.commercial_name} pour confirmation.` });
     }
 
     const { summary, list } = describeAjout(ajout);
@@ -573,21 +583,21 @@ async function confirmerAjout(req, res) {
     const { rows: userRows } = await pool.query('SELECT password_hash FROM users WHERE id = $1', [req.user.id]);
     if (!await verifyPassword(password, userRows[0].password_hash)) return res.status(400).json({ error: 'Mot de passe incorrect.' });
 
-    const result = await ajoutModel.confirm(req.params.ajoutId, req.params.id, req.user.id);
+    const result = await ajoutModel.approve(req.params.ajoutId, req.params.id, req.user.id);
     if (result.error) return res.status(400).json({ error: result.error });
 
     const { ajout } = result;
     const livraison = await livraisonModel.findById(req.params.id);
     const { summary } = describeAjout(ajout);
-    await notificationModel.resolveActionable(req.user.id, livraison.id, 'demande l\'ajout de produits', `Vous avez confirmé l'ajout de produits à la livraison ${livraison.reference} (${summary}).`);
-    await notificationModel.create(
-      ajout.requested_by,
-      `Votre demande est confirmée : ${summary} ajoutés à la livraison ${livraison.reference} de ${livraison.commercial_name}.`,
-      livraison.id, null, { mirror: false }
+    await notificationModel.resolveActionable(req.user.id, livraison.id, 'demande l\'ajout de produits', `Vous avez approuvé l'ajout de produits à la livraison ${livraison.reference} (${summary}).`);
+    await notifyRequester(
+      ajout, req.user.id,
+      `Votre demande est approuvée : ${summary} pour la livraison ${livraison.reference}. ${livraison.commercial_name} doit maintenant confirmer la réception.`,
+      livraison.id
     );
-    await notifyLoadChanged(livraison, ajout);
+    await askCommercial(livraison, ajout);
 
-    res.json({ livraison, message: 'Ajout confirmé. Le stock a été ajusté.' });
+    res.json({ livraison, message: `Ajout approuvé. ${livraison.commercial_name} doit maintenant confirmer la réception.` });
   } catch (err) {
     console.error('confirmerAjout error:', err);
     res.status(500).json({ error: 'Erreur interne du serveur' });
@@ -602,17 +612,72 @@ async function refuserAjout(req, res) {
 
     const livraison = await livraisonModel.findById(req.params.id);
     await notificationModel.resolveActionable(req.user.id, livraison.id, 'demande l\'ajout de produits', `Vous avez refusé l'ajout de produits à la livraison ${livraison.reference}.`);
-    await notificationModel.create(
-      result.ajout.requested_by,
-      `Votre demande d'ajout à la livraison ${livraison.reference} a été refusée.${note ? ` Motif : ${note}` : ''}`,
-      livraison.id, null, { mirror: false }
+    const motif = note ? ` Motif : ${note}` : '';
+    const wasApproved = !!result.ajout.approved_at;
+    await notifyRequester(
+      result.ajout, req.user.id,
+      `Votre demande d'ajout à la livraison ${livraison.reference} a été ${wasApproved ? 'annulée' : 'refusée'}.${motif}`,
+      livraison.id
     );
+    if (wasApproved) {
+      await notificationModel.create(
+        livraison.commercial_id,
+        `L'ajout de produits à votre livraison ${livraison.reference} a été annulé.${motif}`,
+        livraison.id
+      );
+    }
 
-    res.json({ livraison, message: 'Demande d\'ajout refusée.' });
+    res.json({ livraison, message: wasApproved ? 'Ajout annulé. Le stock n\'a pas bougé.' : 'Demande d\'ajout refusée.' });
   } catch (err) {
     console.error('refuserAjout error:', err);
     res.status(500).json({ error: 'Erreur interne du serveur' });
   }
+}
+
+async function recevoirAjout(req, res) {
+  try {
+    const { password } = req.body;
+    if (!password) return res.status(400).json({ error: 'Mot de passe requis.' });
+    const { rows: userRows } = await pool.query('SELECT password_hash FROM users WHERE id = $1', [req.user.id]);
+    if (!await verifyPassword(password, userRows[0].password_hash)) return res.status(400).json({ error: 'Mot de passe incorrect.' });
+
+    const result = await ajoutModel.receive(req.params.ajoutId, req.params.id, req.user.id);
+    if (result.error) return res.status(400).json({ error: result.error });
+
+    await notifyReceipt(req, result.ajout, 'a confirmé la réception');
+    res.json({ livraison: await livraisonModel.findById(req.params.id), message: 'Réception confirmée. Les produits sont dans votre chargement.' });
+  } catch (err) {
+    console.error('recevoirAjout error:', err);
+    res.status(500).json({ error: 'Erreur interne du serveur' });
+  }
+}
+
+async function declinerAjout(req, res) {
+  try {
+    const note = req.body.note?.trim();
+    if (!note) return res.status(400).json({ error: 'Indiquez le motif du refus.' });
+
+    const result = await ajoutModel.decline(req.params.ajoutId, req.params.id, req.user.id, note);
+    if (result.error) return res.status(400).json({ error: result.error });
+
+    await notifyReceipt(req, result.ajout, 'a refusé la réception', ` Motif : ${note}`);
+    res.json({ livraison: await livraisonModel.findById(req.params.id), message: 'Refus envoyé. Votre chargement n\'a pas changé.' });
+  } catch (err) {
+    console.error('declinerAjout error:', err);
+    res.status(500).json({ error: 'Erreur interne du serveur' });
+  }
+}
+
+/** The commercial answered: tell the Super Admins and whoever asked. */
+async function notifyReceipt(req, ajout, action, detail = '') {
+  const livraison = await livraisonModel.findById(req.params.id);
+  const { summary } = describeAjout(ajout);
+  const subject = `des produits ajoutés à la livraison ${livraison.reference} (${summary}).${detail}`;
+  await notificationModel.resolveActionable(req.user.id, livraison.id, TO_RECEIVE, `Vous ${action.replace('a ', 'avez ')} ${subject}`);
+  const message = `Le commercial ${req.user.full_name} ${action} ${subject}`;
+  await notifySuperAdmins(message, livraison.id);
+  const { rows } = await pool.query('SELECT role FROM users WHERE id = $1', [ajout.requested_by]);
+  if (rows[0].role !== 'SUPER_ADMIN') await notifyRequester(ajout, req.user.id, message, livraison.id);
 }
 
 // ============================================================
@@ -905,5 +970,5 @@ async function getDistributionList(req, res) {
   }
 }
 
-module.exports = { createLivraison, listLivraisons, getLivraison, confirmSortie, getSales, recordSale, syncOfflineSales, terminerLivraison, confirmerRetour, downloadBonSortiePDF, downloadBonRetourPDF, downloadDossierPDF, getDossier, archiveLivraison, demanderAnnulation, confirmerAnnulation, demanderReouverture, confirmerReouverture, demanderRetourCreation, confirmerRetourCreation, modifierProduits, reprendreLivraison, demanderRetourEnCours, confirmerRetourEnCours, demanderAjout, confirmerAjout, refuserAjout, declarerAvance, getAvances, accepterAvance, refuserAvance, modifierAvancePaiement, realtimeData, declarerEcart, listEcarts, confirmerEcart, requestPaymentEcart, confirmPaymentEcart, getDistributionList };
+module.exports = { createLivraison, listLivraisons, getLivraison, confirmSortie, getSales, recordSale, syncOfflineSales, terminerLivraison, confirmerRetour, downloadBonSortiePDF, downloadBonRetourPDF, downloadDossierPDF, getDossier, archiveLivraison, demanderAnnulation, confirmerAnnulation, demanderReouverture, confirmerReouverture, demanderRetourCreation, confirmerRetourCreation, modifierProduits, reprendreLivraison, demanderRetourEnCours, confirmerRetourEnCours, demanderAjout, confirmerAjout, refuserAjout, recevoirAjout, declinerAjout, declarerAvance, getAvances, accepterAvance, refuserAvance, modifierAvancePaiement, realtimeData, declarerEcart, listEcarts, confirmerEcart, requestPaymentEcart, confirmPaymentEcart, getDistributionList };
 

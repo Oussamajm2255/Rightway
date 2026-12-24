@@ -59,3 +59,60 @@
 }
 
 .ajout-history-units { flex: 1; color: var(--color-text-secondary); }
+
+.ajout-pending h2 { margin: 0; font-size: var(--text-lg); }
+
+/* ===== Progress: request → Super Admin → commercial ===== */
+.ajout-steps {
+  list-style: none;
+  display: flex;
+  margin: var(--space-4) 0 0;
+  padding: 0;
+}
+
+.ajout-step {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 0 var(--space-1);
+}
+
+.ajout-step:not(:first-child)::before {
+  content: '';
+  position: absolute;
+  top: 13px;
+  right: calc(50% + 18px);
+  left: calc(-50% + 18px);
+  height: 2px;
+  background: var(--color-border-strong);
+}
+.ajout-step-done:not(:first-child)::before,
+.ajout-step-current:not(:first-child)::before { background: var(--color-success); }
+
+.ajout-step-dot {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  background: var(--color-surface);
+  border: 2px solid var(--color-border-strong);
+  color: var(--color-text-secondary);
+}
+.ajout-step-done .ajout-step-dot { background: var(--color-success); border-color: var(--color-success); color: #fff; }
+.ajout-step-current .ajout-step-dot { border-color: var(--color-warning); color: var(--color-warning); }
+
+.ajout-step-label { margin-top: var(--space-2); font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.ajout-step-meta { font-size: 0.75rem; color: var(--color-text-secondary); overflow-wrap: anywhere; }
+.ajout-step-current .ajout-step-meta:last-child { color: var(--color-warning); font-weight: var(--weight-medium); }
+
+/* The commercial answers on a phone: full-width, thumb-sized buttons */
+@media (max-width: 768px) {
+  .ajout-actions .btn { flex: 1 1 0; min-height: 48px; }
+}

@@ -30,7 +30,7 @@ function CreateLivraisonPage({ isAdd = false }) {
   const { user } = useAuth();
   const { id: livraisonId } = useParams();
   const isEdit = !!livraisonId && !isAdd;
-  // The Super Admin's own additions need nobody's confirmation
+  // The Super Admin's own additions go straight to the commercial
   const needsApproval = isAdd && user?.role !== 'SUPER_ADMIN';
   const { getColor } = useCategoryPalette();
   const [step, setStep] = useState(livraisonId ? 2 : 1);
@@ -247,9 +247,9 @@ function CreateLivraisonPage({ isAdd = false }) {
     pageSubtitle = `Livraison ${reference} — en cours`;
     confirmIntro = `Vous allez ajouter des produits à la livraison ${reference} de :`;
     confirmNote = needsApproval
-      ? "Le Super Admin reçoit le détail de votre demande. Le stock ne sera déduit qu'après sa confirmation."
-      : 'Le stock est déduit immédiatement et le commercial est notifié.';
-    submitLabel = needsApproval ? 'Envoyer la demande' : 'Ajouter les produits';
+      ? "Le Super Admin reçoit le détail de votre demande. Après son accord, le commercial confirme la réception et le stock est déduit."
+      : "Le commercial est notifié. Le stock ne sera déduit qu'après sa confirmation de réception.";
+    submitLabel = needsApproval ? 'Envoyer la demande' : 'Envoyer au commercial';
   }
 
   if (loadingData) {

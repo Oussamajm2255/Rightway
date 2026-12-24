@@ -220,6 +220,7 @@ async function findAll({ status, commercial_id, date_from, date_to, admin_id, di
            a.full_name AS admin_name,
            EXISTS(SELECT 1 FROM livraison_ecarts e WHERE e.livraison_id = l.id) AS has_ecart,
            EXISTS(SELECT 1 FROM livraison_ecarts e WHERE e.livraison_id = l.id AND e.status IN ('PENDING','CONFIRMED','PAYMENT_REQUESTED')) AS has_pending_ecart,
+           (SELECT aj.status FROM livraison_ajouts aj WHERE aj.livraison_id = l.id AND aj.status IN ('EN_ATTENTE', 'A_RECEVOIR')) AS ajout_status,
            COALESCE(av.total_avances, 0) AS total_avances,
            CASE WHEN av.total_avances > 0 THEN true ELSE false END AS has_avance
     FROM livraisons l
@@ -563,6 +564,8 @@ async function terminerLivraison(id, commercial_id) {
     if (livRows.length === 0) { await client.query('ROLLBACK'); return { error: 'Livraison introuvable.' }; }
     if (livRows[0].status !== 'EN_COURS') { await client.query('ROLLBACK'); return { error: `Impossible de terminer. Statut: ${livRows[0].status}.` }; }
     if (livRows[0].commercial_id !== commercial_id) { await client.query('ROLLBACK'); return { error: 'Cette livraison ne vous est pas assignée.' }; }
+    const awaiting = await ajoutModel.awaitingReceiptError(client, id);
+    if (awaiting) { await client.query('ROLLBACK'); return { error: awaiting }; }
 
     const now = new Date().toISOString();
     await client.query(
@@ -819,6 +822,8 @@ async function demanderAnnulation(id, commercial_id) {
     if (rows.length === 0) { await client.query('ROLLBACK'); return { error: 'Livraison introuvable.' }; }
     if (rows[0].status !== 'EN_COURS') { await client.query('ROLLBACK'); return { error: `Impossible d''annuler. Statut actuel: ${rows[0].status}.` }; }
     if (rows[0].commercial_id !== commercial_id) { await client.query('ROLLBACK'); return { error: 'Cette livraison ne vous est pas assignée.' }; }
+    const awaiting = await ajoutModel.awaitingReceiptError(client, id);
+    if (awaiting) { await client.query('ROLLBACK'); return { error: awaiting }; }
 
     const now = new Date().toISOString();
     await client.query(

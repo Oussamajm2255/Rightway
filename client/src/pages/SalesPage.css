@@ -569,3 +569,24 @@
   .sales-cat-header-stats { gap: 4px; font-size: 0.625rem; }
   .sales-cat-header-count { display: none; }
 }
+
+/* ===== Products waiting for the commercial's confirmation ===== */
+.sales-ajout-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 56px;
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-warning-bg);
+  border: 1px solid var(--color-warning-border);
+  border-radius: var(--radius-md);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.sales-ajout-notice strong { display: block; }
+.sales-ajout-notice-cta { color: var(--color-text-link); font-weight: var(--weight-bold); }

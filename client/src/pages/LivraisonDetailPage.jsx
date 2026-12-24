@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { apiGet, apiPost, apiPut, openPdf } from '../lib/api';
 import { formatDate, formatDateTime } from '../lib/utils';
 import { useCategoryPalette } from '../context/CategoryPaletteContext';
+import { useRefreshOnNotification } from '../lib/useRefreshOnNotification';
 import LivraisonAjouts from '../components/LivraisonAjouts';
 import StatusTimeline from '../components/StatusTimeline';
 import './LivraisonsPage.css';
@@ -87,6 +88,11 @@ function LivraisonDetailPage() {
   }, [id]);
 
   useEffect(() => { fetchLivraison(); }, [fetchLivraison]);
+
+  // Quietly: no skeleton, and what is on screen stays if it fails
+  useRefreshOnNotification(() => {
+    apiGet(`/livraisons/${id}`).then((data) => setLivraison(data.livraison)).catch(() => {});
+  });
 
   function computeTotal() {
     if (!livraison?.items) return 0;
@@ -511,6 +517,8 @@ function LivraisonDetailPage() {
   const isSuperAdmin = user?.role === 'SUPER_ADMIN';
   const canEditLoad = user?.role === 'SUPER_ADMIN' || user?.role === 'MAGASINIER';
   const isAssignedCommercial = isCommercial && livraison?.commercial_id === user?.id;
+  // The server refuses to end or cancel a livraison until these are settled
+  const mustReceiveFirst = isAssignedCommercial && (livraison?.ajouts || []).some((a) => a.status === 'A_RECEVOIR');
   const isSalaire = livraison?.commercial_remuneration_type === 'SALAIRE';
   const ca = computeCA();
   const commission = isSalaire ? 0 : Number((ca * 0.10).toFixed(3));
@@ -521,6 +529,14 @@ function LivraisonDetailPage() {
   const resteAPayer = Number((net_a_reverser - totalAvances).toFixed(3));
   const adminConfirmed = livraison?.retour_confirmed_by_admin_at;
   const commercialConfirmed = livraison?.retour_confirmed_by_commercial_at;
+
+  const ajoutsSection = livraison && (
+    <LivraisonAjouts
+      livraison={livraison}
+      role={user?.role}
+      onUpdate={(updated, message) => { setLivraison(updated); setSuccess(message); }}
+    />
+  );
 
   return (
     <div className="livraison-detail">
@@ -574,14 +590,13 @@ function LivraisonDetailPage() {
         <>
           {success && <div className="success-banner">{success}</div>}
 
+      {/* When the commercial has products to receive, that comes first */}
+      {mustReceiveFirst && ajoutsSection}
+
       {/* Status Timeline */}
       <StatusTimeline livraison={livraison} />
 
-      <LivraisonAjouts
-        livraison={livraison}
-        role={user?.role}
-        onUpdate={(updated, message) => { setLivraison(updated); setSuccess(message); }}
-      />
+      {!mustReceiveFirst && ajoutsSection}
 
       {/* Commercial: En cours → Terminer button */}
       {isEnCours && isAssignedCommercial && !showTerminer && (
@@ -595,9 +610,13 @@ function LivraisonDetailPage() {
           </div>
           <div className="alert-body">
             <strong>Livraison en cours</strong>
-            <p>Déclarez la fin de la livraison lorsque vous avez terminé votre tournée.</p>
+            <p>
+              {mustReceiveFirst
+                ? "Répondez d'abord aux produits à recevoir ci-dessus."
+                : 'Déclarez la fin de la livraison lorsque vous avez terminé votre tournée.'}
+            </p>
           </div>
-          <button className="btn btn-primary" onClick={() => { setShowTerminer(true); setShowTerminerPassword(false); }}>
+          <button className="btn btn-primary" disabled={mustReceiveFirst} onClick={() => { setShowTerminer(true); setShowTerminerPassword(false); }}>
             Terminer la livraison
           </button>
         </div>
@@ -635,7 +654,7 @@ function LivraisonDetailPage() {
             <strong>Annuler la livraison</strong>
             <p>Demandez l'annulation. Le Super Admin devra confirmer. Le stock sera restauré.</p>
           </div>
-          <button className="btn btn-danger" onClick={() => setShowAnnulerDemande(true)}>
+          <button className="btn btn-danger" disabled={mustReceiveFirst} onClick={() => setShowAnnulerDemande(true)}>
             Annuler la livraison
           </button>
         </div>
@@ -1559,7 +1578,7 @@ function LivraisonDetailPage() {
       )}
 
       {/* Pre-terminer summary (step 1) */}
-      {showTerminer && (
+      {showTerminer && !mustReceiveFirst && (
         <div className="modal-overlay" onClick={() => { setShowTerminer(false); cleanTerminerUrl(); }}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '680px' }}>
             <h3 className="modal-title">Résumé avant clôture</h3>

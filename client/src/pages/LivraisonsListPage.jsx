@@ -107,8 +107,19 @@ function renderEcartChip(l) {
   return <span className="livr-muted-dash">—</span>;
 }
 
+// Commercials only hear about an addition once it is their turn to answer
+function renderAjoutChip(l, isCommercial) {
+  if (!l.ajout_status || (isCommercial && l.ajout_status !== 'A_RECEVOIR')) return null;
+  return (
+    <span className="ecart-badge ecart-badge-pending">
+      {isCommercial ? 'Produits à recevoir' : l.ajout_status === 'A_RECEVOIR' ? 'Ajout : attend le commercial' : 'Ajout à approuver'}
+    </span>
+  );
+}
+
 function LivraisonsListPage() {
   const { user } = useAuth();
+  const isCommercial = user?.role === 'COMMERCIAL';
   const canCreate = user?.role === 'SUPER_ADMIN' || user?.role === 'MAGASINIER';
   const [livraisons, setLivraisons] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -179,7 +190,9 @@ function LivraisonsListPage() {
           {l.vehicle_name}
           {l.vehicle_plate && <span className="vehicle-plate">{l.vehicle_plate}</span>}
         </td>
-        <td>{getStatusBadge(l.status)}</td>
+        <td>
+          <div className="livr-status-cell">{getStatusBadge(l.status)}{renderAjoutChip(l, isCommercial)}</div>
+        </td>
         <td style={{ textAlign: 'center' }}>{renderAvanceChip(l)}</td>
         <td style={{ textAlign: 'center' }}>{renderEcartChip(l)}</td>
         <td>{l.admin_name}</td>
@@ -204,7 +217,7 @@ function LivraisonsListPage() {
       >
         <div className="livr-card-top">
           <span className="livr-card-ref">{l.reference}</span>
-          {getStatusBadge(l.status)}
+          <div className="livr-status-cell">{getStatusBadge(l.status)}{renderAjoutChip(l, isCommercial)}</div>
         </div>
 
         <div className="livr-card-commercial">

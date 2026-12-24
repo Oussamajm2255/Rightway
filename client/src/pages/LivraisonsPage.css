@@ -546,3 +546,7 @@
     padding: var(--space-4);
   }
 }
+
+/* Status badge, with the product addition under way if any */
+.livr-status-cell { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.livr-card-top .livr-status-cell { justify-content: flex-end; }

@@ -240,7 +240,14 @@ const migrations = [
   quantity INTEGER NOT NULL CHECK (quantity > 0)
 )`,
   `CREATE INDEX IF NOT EXISTS idx_livraison_ajouts_livraison ON livraison_ajouts(livraison_id)`,
-  `CREATE UNIQUE INDEX IF NOT EXISTS idx_livraison_ajouts_pending ON livraison_ajouts(livraison_id) WHERE status = 'EN_ATTENTE'`,
+  // Once approved by the Super Admin, an addition waits for the commercial (A_RECEVOIR)
+  `ALTER TABLE livraison_ajouts
+     ADD COLUMN IF NOT EXISTS approved_by UUID REFERENCES users(id),
+     ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ,
+     DROP CONSTRAINT IF EXISTS livraison_ajouts_status_check,
+     ADD CONSTRAINT livraison_ajouts_status_check CHECK (status IN ('EN_ATTENTE', 'A_RECEVOIR', 'CONFIRME', 'REFUSE'))`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_livraison_ajouts_open ON livraison_ajouts(livraison_id) WHERE status IN ('EN_ATTENTE', 'A_RECEVOIR')`,
+  `DROP INDEX IF EXISTS idx_livraison_ajouts_pending`,
   `CREATE INDEX IF NOT EXISTS idx_livraison_ajout_items_ajout ON livraison_ajout_items(ajout_id)`,
 
   // Clients (stores), each identified by a printed barcode ticket

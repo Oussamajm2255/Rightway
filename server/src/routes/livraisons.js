@@ -30,7 +30,7 @@ const {
   confirmerRetourEnCours,
   demanderAjout,
   confirmerAjout,
-  refuserAjout,
+  refuserAjout, recevoirAjout, declinerAjout,
   declarerAvance,
   getAvances,
   accepterAvance,
@@ -113,11 +113,13 @@ router.put('/:id/reprendre', authorize('COMMERCIAL'), reprendreLivraison);
 router.put('/:id/demander-retour-en-cours', authorize('COMMERCIAL'), demanderRetourEnCours);
 router.put('/:id/confirmer-retour-en-cours', authorize('SUPER_ADMIN', 'DIRECTEUR_COMMERCIAL', 'MAGASINIER'), confirmerRetourEnCours);
 
-// Products added on the road: Magasinier asks → Super Admin confirms.
-// A Super Admin's own addition is applied at once.
+// Products added on the road: Magasinier asks → Super Admin approves →
+// Commercial confirms. A Super Admin's own addition goes straight to the commercial.
 router.post('/:id/ajouts', authorize('SUPER_ADMIN', 'MAGASINIER'), demanderAjout);
 router.put('/:id/ajouts/:ajoutId/confirmer', authorize('SUPER_ADMIN'), confirmerAjout);
 router.put('/:id/ajouts/:ajoutId/refuser', authorize('SUPER_ADMIN'), refuserAjout);
+router.put('/:id/ajouts/:ajoutId/recevoir', authorize('COMMERCIAL'), recevoirAjout);
+router.put('/:id/ajouts/:ajoutId/decliner', authorize('COMMERCIAL'), declinerAjout);
 
 // Avances (advance payments during EN_COURS)
 router.post('/:id/avances', authorize('COMMERCIAL'), declarerAvance);
