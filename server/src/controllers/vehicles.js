@@ -10,6 +10,7 @@ const { distanceInMeters } = require('../utils/distance');
 const AT_STORE_M = 120;       // the car is parked in the street, not in the shop
 const WALKING_M = 300;        // several shops can be visited on foot from one stop
 const SCAN_MARGIN_MS = 10 * 60_000;
+const VISIT_MIN_MS = 3 * 60_000; // a shorter stop in front of a store is traffic
 
 /** The registered store at the car's door, if there is one. */
 function storeAt(point, stores) {
@@ -22,15 +23,39 @@ function storeAt(point, stores) {
   return nearest;
 }
 
-/** Which stores a stop was for: those scanned during it, or else the nearest one, not scanned. */
-function describeStop(stop, stores, visits) {
-  const scanned = visits.filter((v) => {
-    const time = v.visited_at.getTime();
-    return time >= stop.from - SCAN_MARGIN_MS && time <= stop.until.getTime() + SCAN_MARGIN_MS
-      && distanceInMeters(stop, v) <= WALKING_M;
-  }).map(({ client_name, commercial_name, visited_at }) => ({ client_name, commercial_name, visited_at }));
+const lasted = (stop) => stop.until - stop.from;
 
-  return { ...stop, visits: scanned, unscanned_store: scanned.length ? null : storeAt(stop, stores) };
+/**
+ * Which stores the stops of one car were for: those scanned, or else the nearest one, not scanned.
+ * A car moved a little during a visit makes several stops: the scan is shown once, on the closest in time,
+ * and a store without a scan once, on the longest.
+ */
+function describeStops(stops, wasThere, stores, visits) {
+  const away = (stop, visit) => Math.max(stop.from - visit.visited_at, visit.visited_at - stop.until, 0);
+  const scansNear = (stop) => visits.filter((v) => away(stop, v) <= SCAN_MARGIN_MS && distanceInMeters(stop, v) <= WALKING_M);
+  const near = new Map(stops.map((stop) => [stop, scansNear(stop)]));
+
+  const scans = new Map(stops.map((stop) => [stop, []]));
+  for (const visit of visits) {
+    const [stop] = stops.filter((s) => near.get(s).includes(visit)).sort((a, b) => away(a, visit) - away(b, visit) || lasted(b) - lasted(a));
+    if (stop) scans.get(stop).push(visit);
+  }
+
+  const done = new Set([...scans.values()].flat().map((v) => v.client_name));
+  const unscanned = new Map();
+  for (const stop of [...stops].sort((a, b) => lasted(b) - lasted(a))) {
+    if (stop === wasThere || lasted(stop) < VISIT_MIN_MS || near.get(stop).length) continue;
+    const store = storeAt(stop, stores);
+    if (!store || done.has(store)) continue;
+    done.add(store);
+    unscanned.set(stop, store);
+  }
+
+  return stops.map((stop) => ({
+    ...stop,
+    visits: scans.get(stop).map(({ client_name, commercial_name, visited_at }) => ({ client_name, commercial_name, visited_at })),
+    unscanned_store: unscanned.get(stop) || null,
+  }));
 }
 
 async function loadDay(date, vehicleId) {
@@ -40,11 +65,8 @@ async function loadDay(date, vehicleId) {
   return (id) => {
     const day = summarizeDay(days.get(id) || { positions: [] });
     const [first] = day.points;
-    const stops = day.stops.map((stop) => {
-      const wasThere = stop.from === first.recorded_at; // parked since the day before, not a visit
-      return describeStop(stop, wasThere ? [] : stores, visits);
-    });
-    return { ...day, stops };
+    const wasThere = day.stops.find((s) => s.from === first.recorded_at); // parked since the day before, not a visit
+    return { ...day, stops: describeStops(day.stops, wasThere, stores, visits) };
   };
 }
 
@@ -61,10 +83,14 @@ async function loadVehicles() {
   return vehicles.map((v) => ({ ...v, store: v.still_since ? storeAt(v, stores) : null }));
 }
 
-/** GET /api/vehicles */
-async function listVehicles(_req, res) {
+/** GET /api/vehicles?since=<tracking.version> — with `since`, answers as soon as there is something newer. */
+async function listVehicles(req, res) {
   try {
-    res.json({ vehicles: await loadVehicles(), tracking: tracking.status });
+    if (invalid(req, res)) return;
+    await tracking.waitForNews(req.query.since);
+    if (res.destroyed) return; // the page was closed meanwhile
+    const status = { ...tracking.status }; // read before the cars: news in between is sent next time
+    res.json({ vehicles: await loadVehicles(), tracking: status });
   } catch (err) {
     console.error('listVehicles error:', err);
     res.status(500).json({ error: 'Erreur interne du serveur' });
@@ -127,6 +153,7 @@ async function setDriver(req, res) {
     if (!(await vehicleModel.setDriver(req.params.id, driver_id))) {
       return res.status(404).json({ error: 'Véhicule introuvable.' });
     }
+    tracking.announce();
     res.json({ vehicles: await loadVehicles() });
   } catch (err) {
     console.error('setDriver error:', err);

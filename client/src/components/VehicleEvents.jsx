@@ -13,7 +13,7 @@ function StopStore({ event }) {
 }
 
 const TITLES = {
-  STOP: (e) => `Arrêt de ${formatDuration(duration(e))}`,
+  STOP: (e) => (e.ongoing ? `À l'arrêt depuis ${formatDuration(Date.now() - new Date(e.from))}` : `Arrêt de ${formatDuration(duration(e))}`),
   SPEEDING: (e) => `Vitesse élevée : ${e.speed} km/h`,
   SILENT: (e) => `Sans nouvelles pendant ${formatDuration(duration(e))}`,
 };
@@ -24,7 +24,7 @@ export function VehicleEvent({ event, vehicle }) {
   const until = formatTime(event.until);
   return (
     <span className="vehicle-event-text">
-      <span className="vehicle-event-time">{from === until ? from : `${from} – ${until}`}</span>
+      <span className="vehicle-event-time">{event.ongoing ? `Depuis ${from}` : from === until ? from : `${from} – ${until}`}</span>
       <strong>{TITLES[event.type](event)}</strong>
       {vehicle && <span>{vehicleName(vehicle).model} {vehicleName(vehicle).plate}{vehicle.driver_name && ` · ${vehicle.driver_name}`}</span>}
       {event.type === 'STOP' && <StopStore event={event} />}

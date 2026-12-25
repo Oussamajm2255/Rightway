@@ -74,7 +74,7 @@ function VehicleCard({ vehicle, state, now, today, selected, onSelect, onHistory
             <dl className="vehicle-facts">
               <div><dt>Moteur</dt><dd>{vehicle.ignition === null ? 'Inconnu' : vehicle.ignition ? 'Allumé' : 'Éteint'}</dd></div>
               <div><dt>Vitesse max</dt><dd>{today ? `${today.max_speed} km/h` : '—'}</dd></div>
-              <div><dt>Conduite</dt><dd>{today ? formatDuration(today.driving_min * 60_000) : '—'}</dd></div>
+              <div><dt>Conduite</dt><dd>{today ? formatDuration(today.driving_ms) : '—'}</dd></div>
               <div><dt>Compteur GPS</dt><dd>{vehicle.odometer_km ? `${vehicle.odometer_km.toLocaleString('fr-FR')} km` : '—'}</dd></div>
               <div><dt>Dernier contact</dt><dd>{formatMoment(vehicle.contact_at, now)}</dd></div>
             </dl>

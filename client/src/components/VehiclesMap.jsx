@@ -11,16 +11,35 @@ const TUNIS = [36.8065, 10.1815];
 const CLOSE_ZOOM = 15;
 const FAR_ZOOM = 12; // below it the cars are drawn smaller
 const GLIDE_MS = 1500;
+const MAX_GLIDE_MS = 12_000;
+const LATE_MS = 30_000;
 const JUMP_M = 3000; // further than this, a glide would cross the map
 // Space for the cars, their names and the buttons around the points shown
 const ROOM = { paddingTopLeft: [64, 104], paddingBottomRight: [64, 104] };
 const roomAbove = (covered) => ({ paddingTopLeft: [48, 96], paddingBottomRight: [48, covered + 56] });
+const TILES = { updateWhenIdle: false }; // keep loading while the map follows a car, also on phones
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services';
+
+/**
+ * A car takes about as long to glide to a new position as it took to drive there: seen on the map, it never stops on
+ * the way. After a longer silence it catches up quickly.
+ */
+function useGlideMs(time) {
+  const last = useRef(time);
+  const glide = useRef(GLIDE_MS);
+  if (time !== last.current) {
+    const gap = new Date(time) - new Date(last.current);
+    glide.current = gap > GLIDE_MS && gap < LATE_MS ? Math.min(gap, MAX_GLIDE_MS) : GLIDE_MS;
+    last.current = time;
+  }
+  return glide.current;
+}
 
 function VehicleMarker({ vehicle, state, selected, instant, onSelect }) {
   const marker = useRef(null);
   const { latitude, longitude } = vehicle;
   const [start] = useState([latitude, longitude]); // moved by the effect below, not by React
+  const glideMs = useGlideMs(vehicle.recorded_at);
   const { model, plate } = vehicleName(vehicle);
   // Leaflet moves this element, React draws inside it
   const [box] = useState(() => document.createElement('div'));
@@ -36,12 +55,12 @@ function VehicleMarker({ vehicle, state, selected, instant, onSelect }) {
     }
     const began = performance.now();
     let frame = requestAnimationFrame(function step(time) {
-      const part = Math.min(1, Math.max(0, (time - began) / GLIDE_MS));
+      const part = Math.min(1, Math.max(0, (time - began) / glideMs));
       marker.current.setLatLng([from.lat + (to.lat - from.lat) * part, from.lng + (to.lng - from.lng) * part]);
       if (part < 1) frame = requestAnimationFrame(step);
     });
     return () => cancelAnimationFrame(frame);
-  }, [latitude, longitude, instant]);
+  }, [latitude, longitude, instant]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <>
@@ -118,10 +137,11 @@ function Camera({ camera, followed, covered, onDrag }) {
     }
   }, [camera, covered, map]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const glideMs = useGlideMs(followed?.recorded_at);
   const lat = followed?.latitude;
   const lng = followed?.longitude;
   useEffect(() => {
-    if (lat !== undefined) map.panTo(centreOn([lat, lng], map.getZoom()), { duration: GLIDE_MS / 1000, easeLinearity: 1 });
+    if (lat !== undefined) map.panTo(centreOn([lat, lng], map.getZoom()), { duration: glideMs / 1000, easeLinearity: 1 });
   }, [lat, lng, covered, map]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return null;
@@ -140,13 +160,13 @@ function VehiclesMap({ vehicles, instant, selectedId, onSelect, day, focus, stor
       <MapContainer center={TUNIS} zoom={11} maxZoom={19} className="vehicles-leaflet">
         {satellite ? (
           <>
-            <TileLayer key="photo" url={`${ESRI}/World_Imagery/MapServer/tile/{z}/{y}/{x}`} maxNativeZoom={18} maxZoom={19}
+            <TileLayer {...TILES} key="photo" url={`${ESRI}/World_Imagery/MapServer/tile/{z}/{y}/{x}`} maxNativeZoom={18} maxZoom={19}
               attribution="Images &copy; Esri, Maxar, Earthstar Geographics" />
-            <TileLayer key="roads" url={`${ESRI}/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}`} maxNativeZoom={18} maxZoom={19} />
-            <TileLayer key="names" url={`${ESRI}/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}`} maxNativeZoom={18} maxZoom={19} />
+            <TileLayer {...TILES} key="roads" url={`${ESRI}/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}`} maxNativeZoom={18} maxZoom={19} />
+            <TileLayer {...TILES} key="names" url={`${ESRI}/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}`} maxNativeZoom={18} maxZoom={19} />
           </>
         ) : (
-          <TileLayer key="plan" url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" maxZoom={19}
+          <TileLayer {...TILES} key="plan" url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" maxZoom={19}
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' />
         )}
         {showStores && <StoresLayer stores={stores} />}

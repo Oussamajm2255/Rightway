@@ -1,9 +1,11 @@
-const { distanceInMeters } = require('./distance');
+const { distanceInMeters, exactMeters } = require('./distance');
 
-const STILL_KMH = 5;
+// Stops, drives and totals are counted by the GPS platform's own rules, found by comparing with its answers:
+// the same day must show the same numbers in both.
+const STILL_KMH = 6;
+const STOP_MIN_MS = 60_000; // a stop lasts longer than this
 const SPEEDING_KMH = 110; // highest limit on Tunisian roads
-const STOP_RADIUS_M = 80;
-const STOP_MIN_MS = 3 * 60_000;      // shorter ones are traffic lights
+const SAME_PLACE_M = 80;
 const SILENT_MIN_MS = 30 * 60_000;   // without a position, and found elsewhere
 const SAME_EPISODE_MS = 2 * 60_000;
 const IMPOSSIBLE_KMH = 200;
@@ -22,21 +24,40 @@ function withoutJumps(positions) {
   return kept;
 }
 
-/** From the first point without speed to the first one further than the radius: parking manoeuvres are included. */
-function findStops(points, ends) {
-  const stops = [];
-  let stop = null;
-  for (const p of points) {
-    if (stop && distanceInMeters(stop, p) > STOP_RADIUS_M) {
-      stop.until = p.recorded_at;
-      stop = null;
+/** Every halt as [first, last], positions in `points`: from the first point without speed to the next one with speed. */
+function findHalts(points) {
+  const halts = [];
+  let first = null;
+  points.forEach((p, i) => {
+    if (isStill(p)) {
+      first ??= i;
+    } else if (first !== null) {
+      halts.push([first, i]);
+      first = null;
     }
-    if (!stop && isStill(p)) {
-      stop = { from: p.recorded_at, until: ends, latitude: p.latitude, longitude: p.longitude };
-      stops.push(stop);
+  });
+  if (first !== null) halts.push([first, points.length - 1]);
+  return halts;
+}
+
+/** Between the stops. The metres of a stop, where the position drifts, count with the drive after it. */
+function findDrives(points, stops) {
+  const drives = [];
+  let from = 0;
+  let leaves = 0;
+  for (const [first, last] of [...stops, [points.length - 1, null]]) {
+    if (first > leaves) {
+      const driven = points.slice(from, first + 1);
+      const meters = driven.reduce((total, p, i) => total + (i ? exactMeters(driven[i - 1], p) : 0), 0);
+      const km = Math.round(meters / 10) / 100;
+      const ms = points[first].recorded_at - points[leaves].recorded_at;
+      const top = Math.max(...driven.map((p) => p.speed));
+      drives.push({ km, ms, average: Math.min(top, Math.floor(km / (ms / 3_600_000))) });
     }
+    from = first;
+    leaves = last;
   }
-  return stops.filter((s) => s.until - s.from >= STOP_MIN_MS);
+  return drives;
 }
 
 function findSpeeding(points) {
@@ -54,43 +75,58 @@ function findSpeeding(points) {
   return episodes;
 }
 
-/** One vehicle's day from its positions: points for the map, stops, speeding, silences and totals. */
-function summarizeDay({ positions, ends }) {
-  const points = withoutJumps(positions);
-  const stops = findStops(points, ends);
-  const silences = [];
-  let meters = 0;
-  let drivingMs = 0;
-  let idlingMs = 0;
+const sum = (values) => values.reduce((total, value) => total + value, 0);
 
-  points.forEach((a, i) => {
-    const b = points[i + 1];
-    const elapsed = (b ? b.recorded_at : ends) - a.recorded_at;
-    if (a.ignition && stops.some((s) => a.recorded_at >= s.from && a.recorded_at < s.until)) idlingMs += elapsed;
-    if (!b) return;
-    const step = distanceInMeters(a, b);
-    const drifting = isStill(a) && isStill(b) && step <= STOP_RADIUS_M;
-    if (!drifting) meters += step;
-    if (elapsed >= SILENT_MIN_MS && step > STOP_RADIUS_M) {
-      if (!isStill(a)) silences.push({ from: a.recorded_at, until: b.recorded_at, latitude: a.latitude, longitude: a.longitude });
-    } else if (!isStill(a)) {
-      drivingMs += elapsed;
+/**
+ * One vehicle's day from its positions: points for the map, stops, speeding, silences and totals.
+ * `before` is where it already was when the day began: all there is to show when it has not moved.
+ * `ends` is given while the day goes on: the car is still where it stopped, at least until then.
+ */
+function summarizeDay({ before = null, positions, ends = null }) {
+  const points = withoutJumps(positions);
+  const halts = findHalts(points);
+  const isStop = ([first, last]) => points[last].recorded_at - points[first].recorded_at > STOP_MIN_MS;
+  const counted = halts.filter(isStop);
+  const drives = findDrives(points, counted);
+
+  const stops = halts.map(([first, last]) => {
+    const { recorded_at: from, latitude, longitude } = points[first];
+    const ongoing = Boolean(ends) && last === points.length - 1 && isStill(points[last]);
+    return { from, until: ongoing ? ends : points[last].recorded_at, latitude, longitude, ongoing };
+  }).filter((s) => s.until - s.from > STOP_MIN_MS);
+
+  const silences = [];
+  let engineMs = 0;
+  let idlingMs = 0;
+  points.forEach((b, i) => {
+    if (i === 0) return;
+    const a = points[i - 1];
+    const elapsed = b.recorded_at - a.recorded_at;
+    if (a.ignition && b.ignition) {
+      engineMs += elapsed;
+      if (counted.some(([first, last]) => i > first && i <= last)) idlingMs += elapsed;
+    }
+    if (elapsed >= SILENT_MIN_MS && !isStill(a) && distanceInMeters(a, b) > SAME_PLACE_M) {
+      silences.push({ from: a.recorded_at, until: b.recorded_at, latitude: a.latitude, longitude: a.longitude });
     }
   });
 
   return {
-    points,
+    points: points.length || !before ? points : [before],
     stops,
     speeding: findSpeeding(points),
     silences,
     totals: {
-      distance_m: Math.round(meters),
-      driving_min: Math.round(drivingMs / 60_000),
-      idling_min: Math.round(idlingMs / 60_000),
-      max_speed: points.reduce((max, p) => Math.max(max, p.speed), 0),
-      stops: stops.length,
+      distance_m: Math.round(sum(drives.map((d) => d.km)) * 1000),
+      driving_ms: sum(drives.map((d) => d.ms)),
+      stopped_ms: sum(counted.map(([first, last]) => points[last].recorded_at - points[first].recorded_at)),
+      engine_ms: engineMs,
+      idling_ms: idlingMs,
+      max_speed: Math.max(0, ...points.map((p) => p.speed)),
+      average_speed: drives.length ? Math.floor(sum(drives.map((d) => d.average)) / drives.length) : 0,
+      stops: counted.length,
     },
   };
 }
 
-module.exports = { summarizeDay, STILL_KMH };
+module.exports = { summarizeDay };

@@ -75,6 +75,21 @@
   font-size: var(--text-sm);
 }
 
+.vehicles-live {
+  margin-right: var(--space-2);
+  color: #047857;
+}
+
+.vehicles-live::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
 .vehicles-notice {
   margin-bottom: var(--space-3);
   padding: var(--space-3);

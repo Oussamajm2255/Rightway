@@ -6,13 +6,13 @@ import VehicleEvents, { FocusedEvent } from '../components/VehicleEvents';
 import VehiclesMap from '../components/VehiclesMap';
 import RoutePlayback from '../components/RoutePlayback';
 import useLiveData from '../lib/useLiveData';
+import useLiveVehicles from '../lib/useLiveVehicles';
 import { toYMD } from '../lib/datePresets';
 import { formatDate } from '../lib/utils';
 import { STATES, formatDuration, formatKm, formatMoment, isCopying, pointAt, vehicleName, vehicleState } from '../lib/vehicles';
 import './VehiclesPage.css';
 
-const LIVE_MS = 10_000;
-const DAY_MS = 60_000;
+const DAY_MS = 30_000;
 const NONE = [];
 
 const TABS = [
@@ -97,7 +97,7 @@ function VehiclesPage() {
   const sheet = useRef(null);
 
   const today = toYMD(new Date());
-  const live = useLiveData('/vehicles', LIVE_MS);
+  const live = useLiveVehicles();
   const stores = useLiveData('/vehicles/stores');
   const todayDay = useLiveData(`/vehicles/events?date=${today}`, DAY_MS);
   const otherDay = useLiveData(date !== today ? `/vehicles/events?date=${date}` : null);
@@ -195,6 +195,7 @@ function VehiclesPage() {
     onMap = at ? [{ vehicle: { ...vehicle, ...at }, state: at.speed > 0 ? 'MOVING' : 'PARKED' }] : NONE;
   }
 
+  const isLive = !live.error && live.data?.tracking.synced_at && !live.data.tracking.failing && !live.data.tracking.refused;
   const error = live.error || (tab === 'events' && dayEvents.error) || (tab === 'history' && route.error);
 
   return (
@@ -227,7 +228,7 @@ function VehiclesPage() {
 
         {tab === 'live' && vehicles.length > 0 && (
           <>
-            <p className="vehicles-summary">{countStates(vehicles.map((v) => ({ state: vehicleState(v, now) })))}</p>
+            <p className="vehicles-summary">{isLive && <strong className="vehicles-live">En direct</strong>} {countStates(vehicles.map((v) => ({ state: vehicleState(v, now) })))}</p>
             <ul className={selected ? 'vehicle-list has-selection' : 'vehicle-list'}>
               {vehicles.map((v) => (
                 <VehicleCard key={v.id} vehicle={v} state={vehicleState(v, now)} now={now} today={isCopying(v) ? undefined : todayDay.data?.totals[v.id]}
@@ -262,14 +263,19 @@ function VehiclesPage() {
             </div>
             <DayField date={date} onChange={(d) => { setDate(d); setFocus(null); }} />
             {!day ? (!route.error && <div className="loading-state">Chargement...</div>)
-              : !hasRoute ? <div className="empty-state"><p className="empty-state-title">{isCopying(byId.get(historyId)) ? 'Ce jour n\'est pas encore copié' : 'Aucune position ce jour-là'}</p></div> : (
+              : !hasRoute ? <div className="empty-state"><p className="empty-state-title">{isCopying(byId.get(historyId)) ? 'Ce jour n\'est pas encore copié' : 'Aucune position ce jour-là'}</p></div>
+              : day.points.length === 1 && historyEvents.length === 0 ? <div className="empty-state"><p className="empty-state-title">Le véhicule n'a pas bougé ce jour-là</p></div> : (
                 <>
                   <RoutePlayback points={day.points} cursor={cursor} onChange={setCursor} />
                   <dl className="day-totals">
                     <div><dt>Distance</dt><dd>{formatKm(day.totals.distance_m)}</dd></div>
-                    <div><dt>Conduite</dt><dd>{formatDuration(day.totals.driving_min * 60_000)}</dd></div>
-                    <div><dt>Moteur au ralenti</dt><dd>{formatDuration(day.totals.idling_min * 60_000)}</dd></div>
+                    <div><dt>Conduite</dt><dd>{formatDuration(day.totals.driving_ms)}</dd></div>
+                    <div><dt>Arrêts</dt><dd>{day.totals.stops}</dd></div>
+                    <div><dt>Temps à l'arrêt</dt><dd>{formatDuration(day.totals.stopped_ms)}</dd></div>
                     <div><dt>Vitesse max</dt><dd>{day.totals.max_speed} km/h</dd></div>
+                    <div><dt>Vitesse moyenne</dt><dd>{day.totals.average_speed} km/h</dd></div>
+                    <div><dt>Moteur allumé</dt><dd>{formatDuration(day.totals.engine_ms)}</dd></div>
+                    <div><dt>Moteur au ralenti</dt><dd>{formatDuration(day.totals.idling_ms)}</dd></div>
                   </dl>
                   <VehicleEvents events={historyEvents} focus={focus} onFocus={focusOn} />
                 </>

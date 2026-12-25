@@ -46,7 +46,7 @@ export function formatDuration(ms) {
   return `${Math.floor(hours / 24)} j ${hours % 24} h`;
 }
 
-export const formatKm = (meters) => `${(meters / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} km`;
+export const formatKm = (meters) => `${(meters / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} km`;
 
 /** "14:05", or "24/12/2026 à 14:05" when it was not today. */
 export function formatMoment(value, now) {

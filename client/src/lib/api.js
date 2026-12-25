@@ -90,6 +90,7 @@ async function withRetry(fn, maxRetries = 2) {
       }
       return res;
     } catch (err) {
+      if (err.name === 'AbortError') throw err; // the caller gave up
       // Network error (fetch threw) — retry if attempts remain
       lastError = err;
       if (attempt < maxRetries) {
@@ -105,8 +106,8 @@ function apiError(res, data) {
   return Object.assign(new Error(data.error || `Erreur ${res.status}`), { status: res.status });
 }
 
-export async function apiGet(endpoint) {
-  const res = await withRetry(() => request(endpoint));
+export async function apiGet(endpoint, options) {
+  const res = await withRetry(() => request(endpoint, options));
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
     throw apiError(res, data);

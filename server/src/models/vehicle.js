@@ -1,7 +1,7 @@
 const pool = require('../db/pool');
 const { distanceInMeters } = require('../utils/distance');
-const { STILL_KMH } = require('../utils/vehicleDay');
 
+const STILL_KMH = 5; // as the platform's list of cars; its day reports count 6 km/h as still too
 const KEEP_DAYS = 90;
 const COPY_DAYS = 30; // of the platform's history, for a new vehicle
 
@@ -88,8 +88,8 @@ async function findAll() {
 }
 
 /**
- * One day in Tunisia by vehicle id: { positions, ends }. The first position is where the car already was
- * when the day began; `ends` is the last moment something is known of it that day.
+ * One day in Tunisia by vehicle id: { before, positions, ends }. `before` is where the car already was when the
+ * day began; `ends` is the last news of it when nothing is known after that day, null once the day is over.
  */
 async function findDay(date, vehicleId = null) {
   const { rows } = await pool.query(
@@ -103,7 +103,8 @@ async function findDay(date, vehicleId = null) {
        FROM vehicles v, day
        WHERE $2::int IS NULL OR v.id = $2
      )
-     SELECT k.id, k.ends, GREATEST(p.recorded_at, k.starts) AS recorded_at, p.latitude, p.longitude, p.speed, p.ignition
+     SELECT k.id, CASE WHEN k.ends < k.day_ends THEN k.ends END AS ends, p.recorded_at < k.starts AS is_before,
+            GREATEST(p.recorded_at, k.starts) AS recorded_at, p.latitude, p.longitude, p.speed, p.ignition
      FROM known k
      CROSS JOIN LATERAL (
        (SELECT * FROM vehicle_positions WHERE vehicle_id = k.id AND recorded_at < k.starts ORDER BY recorded_at DESC LIMIT 1)
@@ -115,9 +116,10 @@ async function findDay(date, vehicleId = null) {
     [date, vehicleId]
   );
   const days = new Map();
-  for (const { id, ends, ...position } of rows) {
-    if (!days.has(id)) days.set(id, { positions: [], ends });
-    days.get(id).positions.push(position);
+  for (const { id, ends, is_before, ...position } of rows) {
+    if (!days.has(id)) days.set(id, { before: null, positions: [], ends });
+    if (is_before) days.get(id).before = position;
+    else days.get(id).positions.push(position);
   }
   return days;
 }
