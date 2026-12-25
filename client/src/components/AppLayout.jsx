@@ -167,6 +167,17 @@ function IconClients() {
   );
 }
 
+function IconVehicles() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 16v-4l2-5h10l4 5v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z" />
+      <path d="M4 12h16" />
+      <circle cx="8" cy="17.5" r="1.8" />
+      <circle cx="16" cy="17.5" r="1.8" />
+    </svg>
+  );
+}
+
 const ICON_MAP = {
   dashboard: IconDashboard,
   users: IconUsers,
@@ -179,6 +190,7 @@ const ICON_MAP = {
   prelevement: IconPrelevement,
   distribution: IconDistribution,
   clients: IconClients,
+  vehicles: IconVehicles,
   settings: IconSettings,
   logout: IconLogout,
 };
@@ -545,6 +557,7 @@ function AppLayout({ children }) {
     navItems.push({ to: '/distribution', label: 'Distribution', icon: 'distribution' });
     navItems.push({ to: '/commercials', label: 'Commerciaux', icon: 'commercials' });
     navItems.push({ to: '/clients', label: 'Clients', icon: 'clients' });
+    navItems.push({ to: '/vehicules', label: 'Véhicules', icon: 'vehicles' });
     navItems.push({ to: '/benefits', label: 'Bénéfices', icon: 'benefits' });
     navItems.push({ to: '/prelevements', label: 'Prélèvements', icon: 'prelevement' });
     navItems.push({ to: '/historique', label: 'Historique', icon: 'historique' });
@@ -591,6 +604,7 @@ function AppLayout({ children }) {
     if (path.startsWith('/clients/scanner')) return 'Nouvelle visite';
     if (path.startsWith('/clients/visites')) return 'Visites';
     if (path.startsWith('/clients')) return 'Clients';
+    if (path.startsWith('/vehicules')) return 'Véhicules';
     if (path.startsWith('/benefits')) return 'Bénéfices & Rentabilité';
     if (path.startsWith('/statistiques')) return 'Statistiques';
     if (path.startsWith('/prelevements')) return 'Prélèvements';

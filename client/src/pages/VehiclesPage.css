@@ -1,0 +1,604 @@
+/* Map beside the panel on a computer, above it on a phone */
+.vehicles-page {
+  display: flex;
+  flex-direction: row-reverse;
+  height: calc(100vh - 53px - var(--safe-top)); /* top bar, and the refresh indicator's border */
+}
+
+.vehicles-map {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  isolation: isolate; /* Leaflet's own layers stay under the app's menus */
+}
+
+.vehicles-leaflet {
+  width: 100%;
+  height: 100%;
+}
+
+.vehicles-panel {
+  display: flex;
+  flex-direction: column;
+  width: 380px;
+  background: var(--color-surface);
+  border-right: 1px solid var(--color-border);
+}
+
+.vehicles-panel-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--space-4);
+}
+
+.vehicles-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.vehicles-tabs button {
+  flex: 1;
+  min-height: 48px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--color-text-secondary);
+  font: 600 var(--text-base) var(--font-family);
+  cursor: pointer;
+}
+
+.vehicles-tabs button[aria-current] {
+  border-bottom-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+.vehicles-summary {
+  margin-bottom: var(--space-3);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.vehicles-notice {
+  margin-bottom: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-warning-border);
+  border-radius: var(--radius-md);
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+  font-size: var(--text-sm);
+}
+
+/* --- State colours, shared by the cards and the map --- */
+.moving { --state: #047857; }
+.idle { --state: #B45309; }
+.parked { --state: #475569; }
+.silent { --state: #DC2626; }
+
+/* --- Cards --- */
+.vehicle-list,
+.vehicle-events {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vehicle-card {
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.vehicle-card.selected {
+  border-color: var(--color-primary);
+  box-shadow: var(--shadow-sm);
+}
+
+.vehicle-card-main {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: var(--space-3) var(--space-4);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.vehicle-card-main:hover,
+.vehicle-event:hover {
+  background: var(--color-surface-hover);
+}
+
+/* The car and its driver, side by side and equally visible */
+.vehicle-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  font-size: var(--text-lg);
+  font-weight: 700;
+}
+
+.vehicle-card-driver {
+  text-transform: capitalize;
+}
+
+.vehicle-card-driver::before {
+  margin: 0 var(--space-2);
+  color: var(--color-text-tertiary);
+  content: '·';
+}
+
+.vehicle-card-driver.none {
+  color: var(--color-warning);
+  text-transform: none;
+}
+
+.vehicle-card-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.vehicle-plate {
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--color-text);
+  color: #fff;
+  font: 600 var(--text-xs) var(--font-mono);
+  white-space: nowrap;
+}
+
+.vehicle-card-status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--state);
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+.vehicle-card-status::before {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--state);
+  content: '';
+}
+
+/* Where the car is: words on the left, fading into a live map with the car on the right */
+.vehicle-place {
+  position: relative;
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 4px;
+  min-height: 92px;
+  margin: var(--space-2) 0;
+  padding: var(--space-3) 40% var(--space-3) var(--space-3);
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: var(--color-page);
+  isolation: isolate;
+}
+
+.vehicle-place-map {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}
+
+.vehicle-place-map::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, var(--color-page) 48%, transparent 78%);
+  content: '';
+}
+
+.vehicle-place.silent .vehicle-place-map img {
+  filter: grayscale(1);
+}
+
+.vehicle-place-map img {
+  position: absolute;
+  top: 50%;
+  left: 82%;
+  width: 256px;
+  height: 256px;
+  max-width: none;
+  transition: transform 1.5s linear;
+}
+
+.vehicle-place-dot {
+  position: absolute;
+  top: 50%;
+  left: 82%;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin: -13px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: var(--state);
+  box-shadow: 0 1px 6px rgba(15, 23, 42, 0.5);
+  color: #fff;
+}
+
+.vehicle-place-dot svg {
+  width: 14px;
+  height: 14px;
+}
+
+.vehicle-place.moving .vehicle-place-dot::before {
+  position: absolute;
+  inset: -3px;
+  z-index: -1;
+  border-radius: 50%;
+  background: var(--state);
+  animation: vehicle-pulse 2s ease-out infinite;
+  content: '';
+}
+
+@keyframes vehicle-pulse {
+  from { opacity: 0.6; }
+  to { opacity: 0; transform: scale(2.4); }
+}
+
+.vehicle-place-title {
+  font: 700 var(--text-lg)/1.2 var(--font-display);
+  overflow-wrap: anywhere;
+}
+
+/* Like the enamel street signs in Tunisia */
+.vehicle-place-street {
+  padding: 3px 8px;
+  border-radius: 4px;
+  outline: 1px solid rgba(255, 255, 255, 0.75);
+  outline-offset: -3px;
+  background: #1D4E9E;
+  color: #fff;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.vehicle-place-note {
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vehicle-place-map img { transition: none; }
+  .vehicle-place.moving .vehicle-place-dot::before { animation: none; }
+}
+
+.vehicle-card-meta {
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.vehicle-card-more {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  border-top: 1px solid var(--color-border);
+}
+
+.vehicle-facts,
+.day-totals {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.vehicle-facts dt,
+.day-totals dt {
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+}
+
+.vehicle-facts dd,
+.day-totals dd {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+.vehicle-driver {
+  display: grid;
+  gap: var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+}
+
+.vehicle-card-actions,
+.vehicles-filters,
+.day-field {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.vehicle-card-actions > * {
+  flex: 1;
+  min-height: 40px;
+}
+
+/* --- Events and day --- */
+.vehicles-filters,
+.day-field {
+  margin-bottom: var(--space-3);
+}
+
+.vehicles-filters > *,
+.day-field input {
+  flex: 1;
+  min-width: 0;
+}
+
+.day-totals {
+  margin-bottom: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--color-page);
+}
+
+.route-playback {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.route-playback input {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--color-primary);
+}
+
+.route-playback-now {
+  display: grid;
+  width: 64px;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.vehicle-event {
+  display: flex;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.vehicle-event[aria-pressed='true'] {
+  border-color: var(--color-primary);
+  background: var(--color-primary-subtle);
+}
+
+.vehicle-event-mark,
+.stop-pin {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #475569;
+  color: #fff;
+  font: 700 var(--text-xs) var(--font-family);
+}
+
+.vehicle-event.speeding .vehicle-event-mark,
+.vehicle-event.silent .vehicle-event-mark {
+  background: var(--color-danger);
+}
+
+.vehicle-event-text {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  min-width: 0;
+  font-size: var(--text-sm);
+}
+
+.vehicle-event-text strong {
+  font-size: var(--text-base);
+}
+
+.vehicle-event-text .badge {
+  max-width: 100%;
+  white-space: normal;
+}
+
+.vehicle-event-time {
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- On the map --- */
+.vehicle-pin {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 84px;
+  height: 84px;
+  transition: transform var(--transition-base);
+}
+
+.far .vehicle-pin:not(.selected) {
+  --size: 0.8;
+  transform: scale(var(--size));
+}
+
+.vehicle-pin-ring {
+  position: absolute;
+  inset: 4px;
+  border: 2px solid var(--state);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.92) 45%, rgba(255, 255, 255, 0.6));
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.3);
+}
+
+.vehicle-pin.selected .vehicle-pin-ring {
+  border-width: 4px;
+  box-shadow: 0 0 0 4px var(--color-accent), 0 4px 14px rgba(15, 23, 42, 0.3);
+}
+
+.vehicle-pin img {
+  position: relative;
+  max-width: none;
+}
+
+.vehicle-pin img.west {
+  transform: scaleX(-1);
+}
+
+.vehicle-pin.silent img {
+  filter: grayscale(1);
+  opacity: 0.65;
+}
+
+/* Turns around the ring: its tip points where the car is going */
+.vehicle-pin-arrow {
+  position: absolute;
+  inset: 0;
+}
+
+.vehicle-pin-arrow::before {
+  position: absolute;
+  top: -7px;
+  left: 50%;
+  width: 20px;
+  height: 14px;
+  margin-left: -10px;
+  background: var(--state);
+  clip-path: polygon(50% 0, 100% 100%, 50% 78%, 0 100%);
+  content: '';
+}
+
+.vehicle-pin-label {
+  position: absolute;
+  top: 74px;
+  left: 50%;
+  display: grid;
+  justify-items: center;
+  padding: 3px 10px 4px;
+  border-top: 3px solid var(--state);
+  border-radius: var(--radius-md);
+  background: #fff;
+  box-shadow: var(--shadow-md);
+  color: var(--color-text);
+  font: 500 11px/1.3 var(--font-family);
+  white-space: nowrap;
+  transform: translateX(-50%);
+  transform-origin: top left;
+}
+
+.vehicle-pin-label.above {
+  top: auto;
+  bottom: 74px;
+  transform-origin: bottom left;
+}
+
+/* The names keep their size when the cars are drawn smaller */
+.far .vehicle-pin:not(.selected) .vehicle-pin-label {
+  transform: scale(calc(1 / var(--size))) translateX(-50%);
+}
+
+@media (max-width: 767px) {
+  .far .vehicle-pin:not(.selected) { --size: 0.6; }
+  .far .vehicle-pin:not(.selected) .vehicle-pin-label span { display: none; }
+}
+
+.vehicle-pin-label strong {
+  font-size: var(--text-sm);
+  text-transform: capitalize;
+}
+
+.stop-pin {
+  border: 2px solid #fff;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.5);
+}
+
+.stop-pin.scanned { background: #047857; }
+.stop-pin.unscanned { background: #B45309; }
+
+.vehicles-map-tools {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 1000;
+  display: flex;
+  gap: var(--space-2);
+}
+
+.map-switch {
+  display: flex;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: #fff;
+  box-shadow: var(--shadow-md);
+}
+
+.map-switch button,
+.map-show-all {
+  min-height: 40px;
+  padding: 0 var(--space-3);
+  border: 0;
+  background: #fff;
+  color: var(--color-text);
+  font: 600 var(--text-sm) var(--font-family);
+  cursor: pointer;
+}
+
+.map-switch button[aria-pressed='true'] {
+  background: var(--color-primary);
+  color: #fff;
+}
+
+.map-show-all {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  z-index: 1000;
+  border-radius: var(--radius-full);
+  box-shadow: var(--shadow-md);
+  transform: translateX(-50%);
+}
+
+@media (max-width: 768px) {
+  .vehicles-page {
+    flex-direction: column;
+    height: auto;
+  }
+
+  .vehicles-map {
+    position: sticky;
+    top: calc(52px + var(--safe-top));
+    z-index: 1;
+    flex: none;
+    height: 46vh;
+  }
+
+  .vehicles-panel {
+    width: 100%;
+    border-right: 0;
+  }
+
+  .vehicles-panel-body {
+    overflow-y: visible;
+  }
+}

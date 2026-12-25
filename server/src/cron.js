@@ -2,6 +2,7 @@ const cron = require('node-cron');
 const pool = require('./db/pool');
 const prelevementModel = require('./models/prelevement');
 const notificationModel = require('./models/notification');
+const vehicleModel = require('./models/vehicle');
 const { generateSalaries } = require('./services/salaries');
 
 // We need a dummy "system user" or just pick the first SUPER_ADMIN to attribute the generation to
@@ -158,6 +159,12 @@ function startCron() {
       await checkAndGenerateRecurring(today);
     } catch (err) {
       console.error('Error in daily cron:', err);
+    }
+    try {
+      const deleted = await vehicleModel.deleteOldPositions();
+      if (deleted) console.log(`Cron: Deleted ${deleted} old vehicle positions.`);
+    } catch (err) {
+      console.error('Error deleting old vehicle positions:', err);
     }
   });
   console.log('Cron job scheduled: daily at 01:00 AM');

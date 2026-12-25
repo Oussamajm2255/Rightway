@@ -111,4 +111,13 @@ async function remove(id) {
   return client || null;
 }
 
-module.exports = { findByTicket, ticketError, create, findPage, findPhoto, remove };
+/** Every store with its position, for the vehicles map. */
+async function findPositions() {
+  const { rows } = await pool.query(
+    `SELECT c.id, c.name, c.address, c.latitude::float8 AS latitude, c.longitude::float8 AS longitude, u.full_name AS commercial_name
+     FROM clients c JOIN users u ON u.id = c.commercial_id`
+  );
+  return rows;
+}
+
+module.exports = { findByTicket, ticketError, create, findPage, findPhoto, findPositions, remove };

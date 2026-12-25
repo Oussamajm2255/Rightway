@@ -406,3 +406,37 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
 );
 
 CREATE INDEX IF NOT EXISTS idx_push_subs_user ON push_subscriptions(user_id);
+
+-- ============================================================
+-- VEHICLES (positions copied from the GPS platform)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS vehicles (
+  id SERIAL PRIMARY KEY,
+  tracker_id VARCHAR(40) NOT NULL UNIQUE,
+  name VARCHAR(100) NOT NULL,
+  driver_id UUID UNIQUE DEFERRABLE INITIALLY DEFERRED REFERENCES users(id) ON DELETE SET NULL,
+  latitude DOUBLE PRECISION,
+  longitude DOUBLE PRECISION,
+  speed SMALLINT,
+  heading SMALLINT,
+  ignition BOOLEAN,
+  recorded_at TIMESTAMPTZ,
+  contact_at TIMESTAMPTZ,
+  odometer_km INTEGER,
+  place JSONB,
+  route_until TIMESTAMPTZ NOT NULL
+);
+
+-- route_until: vehicle_positions holds everything the platform knew up to then
+-- place: name of a recent position, { area, street, region, latitude, longitude }
+CREATE TABLE IF NOT EXISTS vehicle_positions (
+  vehicle_id INTEGER NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE,
+  recorded_at TIMESTAMPTZ NOT NULL,
+  latitude DOUBLE PRECISION NOT NULL,
+  longitude DOUBLE PRECISION NOT NULL,
+  speed SMALLINT NOT NULL,
+  ignition BOOLEAN,
+  PRIMARY KEY (vehicle_id, recorded_at)
+);
+
+CREATE INDEX IF NOT EXISTS idx_vehicle_positions_time ON vehicle_positions(recorded_at);

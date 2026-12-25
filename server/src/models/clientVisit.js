@@ -91,4 +91,20 @@ async function findDay({ date, commercial_id, limit, offset }) {
   return { visits, total };
 }
 
-module.exports = { record, findDay };
+/** Where and when tickets were scanned on one day in Tunisia, with the store's own position. */
+async function findPositionsOfDay(date) {
+  const { rows } = await pool.query(
+    `SELECT v.visited_at, c.name AS client_name, u.full_name AS commercial_name,
+            c.latitude::float8 AS latitude, c.longitude::float8 AS longitude
+     FROM client_visits v
+     JOIN clients c ON c.id = v.client_id
+     JOIN users u ON u.id = v.commercial_id
+     WHERE v.visited_at >= $1::date::timestamp AT TIME ZONE 'Africa/Tunis'
+       AND v.visited_at < ($1::date + 1)::timestamp AT TIME ZONE 'Africa/Tunis'
+     ORDER BY v.visited_at`,
+    [date]
+  );
+  return rows;
+}
+
+module.exports = { record, findDay, findPositionsOfDay };

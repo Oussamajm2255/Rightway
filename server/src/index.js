@@ -8,6 +8,7 @@ const rateLimit = require('express-rate-limit');
 const { randomUUID } = require('crypto');
 
 const { runMigrations } = require('./db/migrate');
+const { startVehicleTracking } = require('./services/vehicleTracking');
 
 const app = express();
 // Start Cron Job
@@ -79,7 +80,7 @@ app.use(helmet({
         ? ["'self'"]                          // production build has no inline scripts
         : ["'self'", "'unsafe-inline'"],      // Vite HMR requires inline in development
       styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'], // React style={{}} requires inline style attributes
-      imgSrc: ["'self'", 'data:', 'blob:', 'https://*.tile.openstreetmap.org', 'https://unpkg.com'],
+      imgSrc: ["'self'", 'data:', 'blob:', 'https://tile.openstreetmap.org', 'https://*.tile.openstreetmap.org', 'https://server.arcgisonline.com', 'https://unpkg.com'],
       fontSrc: ["'self'", 'https://fonts.gstatic.com'],
       connectSrc: ["'self'", 'https://nominatim.openstreetmap.org'],
       frameAncestors: ["'none'"],
@@ -199,6 +200,7 @@ const benefitsRoutes = require('./routes/benefits');
 const prelevementsRoutes = require('./routes/prelevements');
 const commercialLocationsRoutes = require('./routes/commercials-locations');
 const clientsRoutes = require('./routes/clients');
+const vehiclesRoutes = require('./routes/vehicles');
 
 app.use('/api/auth', authRoutes);
 app.use('/api/users', usersRoutes);
@@ -213,6 +215,7 @@ app.use('/api/benefits', benefitsRoutes);
 app.use('/api/prelevements', prelevementsRoutes);
 app.use('/api/commercials', commercialLocationsRoutes);
 app.use('/api/clients', clientsRoutes);
+app.use('/api/vehicles', vehiclesRoutes);
 
 // ============================================================
 // SPA FALLBACK (production) / 404 (dev)
@@ -274,6 +277,7 @@ const connections = new Set();
   } catch (err) {
     console.error('Startup migration error:', err.message);
   }
+  startVehicleTracking(); // needs its tables
 
   server = app.listen(PORT, () => {
     console.log(`Right Way server running on http://localhost:${PORT}`);
