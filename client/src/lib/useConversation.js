@@ -47,12 +47,10 @@ export default function useConversation(id, { onStarted, onTitle }) {
           signal,
           onEvent: (event) => {
             updateLast(conversationId, (turn) => applyEvent(turn, event));
-            if (event.type === 'done') {
-              finished = true;
-              if (event.title) {
-                setState((s) => (s.id === conversationId ? { ...s, title: event.title } : s));
-                callbacks.current.onTitle?.(conversationId, event.title);
-              }
+            if (event.type === 'done') finished = true;
+            if (event.title) { // comes on its own, or with the end
+              setState((s) => (s.id === conversationId ? { ...s, title: event.title } : s));
+              callbacks.current.onTitle?.(conversationId, event.title);
             }
           },
         });

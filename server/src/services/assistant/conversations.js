@@ -42,6 +42,19 @@ function send(run, event) {
   run.listeners.forEach((listener) => listener(event));
 }
 
+/** Gives a new conversation a better title than its question. Goes on beside the answer, and may fail. */
+async function name(run) {
+  const { conversation_id, question } = run.turn;
+  try {
+    const title = await agent.suggestTitle(question);
+    if (!title) return;
+    run.title = await assistantModel.renameConversation(conversation_id, run.user_id, title);
+    if (running.get(conversation_id) === run) send(run, { type: 'title', title: run.title });
+  } catch (err) {
+    console.error('[assistant] no title:', err.message);
+  }
+}
+
 async function write(run, { deep }) {
   const { turn } = run;
   const fresh = [{ role: 'user', content: turn.question }];
@@ -52,8 +65,8 @@ async function write(run, { deep }) {
     fresh[0] = asked;
     const history = recentMessages(turns.filter((t) => t.id !== turn.id));
     const messages = [...history, asked];
-    const { answer, title, stopped } = await agent.run({
-      system: prompt.chat(language), messages, purpose: 'CHAT', effort: deep ? 'high' : 'none', wantsTitle: run.wantsTitle,
+    const { answer, stopped } = await agent.run({
+      system: prompt.chat(language), messages, purpose: 'CHAT', effort: deep ? 'high' : 'none',
       context: { user_id: run.user_id }, signal: run.controller.signal,
       onText: (text) => { turn.answer += text; send(run, { type: 'text', text }); },
       onRestart: () => { turn.answer = ''; send(run, { type: 'restart' }); },
@@ -69,7 +82,6 @@ async function write(run, { deep }) {
     fresh.splice(0, 1, ...messages.slice(history.length));
     turn.answer = answer;
     turn.status = stopped ? 'STOPPED' : 'DONE';
-    if (title) run.title = await assistantModel.renameConversation(turn.conversation_id, run.user_id, title.slice(0, 120));
   } catch (err) {
     if (!err.isForUser) console.error('[assistant] answer failed:', err);
     turn.status = 'ERROR';
@@ -108,7 +120,7 @@ async function ask({ user_id, conversation_id, text, deep, replaceLast }) {
   const isNew = !conversation;
   conversation ??= await assistantModel.createConversation(user_id, text.replace(/\s+/g, ' ').slice(0, 80));
 
-  const run = { turn: null, user_id, listeners: new Set(), controller: new AbortController(), wantsTitle: isNew, title: null };
+  const run = { turn: null, user_id, listeners: new Set(), controller: new AbortController(), title: null };
   running.set(conversation.id, run); // before anything else: a second click must find it busy
   try {
     if (replaceLast) await assistantModel.deleteLastTurn(conversation.id);
@@ -118,6 +130,7 @@ async function ask({ user_id, conversation_id, text, deep, replaceLast }) {
     throw err;
   }
   write(run, { deep });
+  if (isNew) name(run);
   return { conversation, turn: publicTurn(run.turn) };
 }
 

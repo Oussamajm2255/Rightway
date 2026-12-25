@@ -72,4 +72,7 @@ Réponds uniquement par du JSON, sans texte autour :
 
 Langue des titres, messages et questions : ${LANGUAGES[language]}.`;
 
-module.exports = { chat, watch, LANGUAGES, TOPICS };
+const TITLE = `Donne un titre de 3 à 6 mots à une conversation qui commence par la question ci-dessous, dans la langue de la question.
+Ne réponds pas à la question. Écris seulement le titre, sans guillemets ni point final.`;
+
+module.exports = { chat, watch, TITLE, LANGUAGES, TOPICS };

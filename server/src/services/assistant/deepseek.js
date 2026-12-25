@@ -1,6 +1,7 @@
 // DeepSeek's chat API: https://api-docs.deepseek.com/api/create-chat-completion/
 const BASE_URL = process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com';
 const MODEL = process.env.DEEPSEEK_MODEL || 'deepseek-v4-pro';
+const SMALL_MODEL = 'deepseek-flash';
 const SILENCE_MS = 120_000; // it sends keep-alive lines while it is busy
 const RETRY_MS = [1500, 5000];
 
@@ -19,8 +20,8 @@ function isPeak(date) {
   return day >= 1 && day <= 5 && ((hour >= 1 && hour < 4) || (hour >= 6 && hour < 10));
 }
 
-function costOf(usage, date = new Date()) {
-  const price = PRICES[MODEL] || PRICES['deepseek-v4-pro'];
+function costOf(usage, date = new Date(), model = MODEL) {
+  const price = PRICES[model] || PRICES['deepseek-v4-pro'];
   const cached = usage.prompt_cache_hit_tokens || 0;
   const dollars = (cached * price.cached + (usage.prompt_tokens - cached) * price.input + usage.completion_tokens * price.output) / 1e6;
   return isPeak(date) ? dollars : dollars / 2;
@@ -66,7 +67,6 @@ async function request(body, { signal, onText }) {
   const stillAlive = () => { clearTimeout(timer); timer = setTimeout(() => silence.abort(), SILENCE_MS); };
   const message = { role: 'assistant', content: '', reasoning_content: '' };
   const calls = [];
-  let title = null;
   let usage = null;
   let finish = null;
 
@@ -91,7 +91,6 @@ async function request(body, { signal, onText }) {
       const [choice] = chunk.choices || [];
       if (!choice) continue;
       const { delta = {} } = choice;
-      if (delta.title) title = delta.title;
       if (delta.reasoning_content) message.reasoning_content += delta.reasoning_content;
       if (delta.content) { message.content += delta.content; onText?.(delta.content); }
       (delta.tool_calls || []).forEach((part) => addToolCall(calls, part));
@@ -99,7 +98,7 @@ async function request(body, { signal, onText }) {
     }
   } catch (err) {
     if (signal.aborted) { // stopped by the user: what was written so far is kept
-      return { message, title, usage, finish: 'stopped' };
+      return { message, usage, finish: 'stopped' };
     }
     if (err.isForUser) throw err;
     console.error('[assistant] DeepSeek unreachable:', err.message);
@@ -113,7 +112,7 @@ async function request(body, { signal, onText }) {
     throw failure('DeepSeek s\'est interrompu avant la fin. Réessayez.', { retry: !message.content });
   }
   if (calls.length) message.tool_calls = calls.filter(Boolean);
-  return { message, title, usage, finish };
+  return { message, usage, finish };
 }
 
 const wait = (ms, signal) => new Promise((resolve) => {
@@ -122,7 +121,7 @@ const wait = (ms, signal) => new Promise((resolve) => {
 });
 
 /**
- * One answer of the model: { message, title, usage, finish }. `finish` is 'stopped' when `signal` ended it.
+ * One answer of the model: { message, usage, finish }. `finish` is 'stopped' when `signal` ended it.
  * Tried again when DeepSeek is overloaded, as long as nothing was shown yet.
  */
 async function complete(body, { signal, onText }) {
@@ -136,4 +135,4 @@ async function complete(body, { signal, onText }) {
   }
 }
 
-module.exports = { isConfigured, complete, costOf, failure };
+module.exports = { isConfigured, complete, costOf, failure, SMALL_MODEL };

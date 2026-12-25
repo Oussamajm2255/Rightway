@@ -1,8 +1,10 @@
 const deepseek = require('./deepseek');
 const tools = require('./tools');
+const prompt = require('./prompt');
 const assistantModel = require('../../models/assistant');
 
 const MAX_ROUNDS = 12;
+const TITLE_PATIENCE_MS = 15_000;
 const CHARS_PER_TOKEN = 3; // only for an answer stopped before DeepSeek told its size
 
 function estimateUsage(messages, message) {
@@ -23,30 +25,27 @@ async function checkBudget() {
  * Lets the model read what it needs, then answer. `messages` grows with everything said on the way: DeepSeek
  * wants its own reasoning and tool calls back in every later request.
  * `effort`: 'none' answers at once; 'low' and 'high' let the model think first.
- * Returns { answer, title, stopped }.
+ * Returns { answer, stopped }.
  */
-async function run({ system, messages, purpose, effort, wantsTitle = false, maxRounds = MAX_ROUNDS, context, signal, onText, onRestart, onSteps }) {
-  let title = null;
+async function run({ system, messages, purpose, effort, maxRounds = MAX_ROUNDS, context, signal, onText, onRestart, onSteps }) {
   for (let round = 0; ; round++) {
     await checkBudget();
     const sent = [{ role: 'system', content: system }, ...messages];
-    const { message, title: given, usage, finish } = await deepseek.complete({
+    const { message, usage, finish } = await deepseek.complete({
       messages: sent, tools: tools.definitions, tool_choice: round < maxRounds ? 'auto' : 'none',
       ...(effort === 'none' ? { thinking: { type: 'disabled' }, max_tokens: 8_000 } : { thinking: { type: 'enabled' }, reasoning_effort: effort, max_tokens: 32_000 }),
-      ...(wantsTitle && !title ? { title: { enabled: true } } : {}),
     }, { signal, onText });
-    title ??= given;
     const used = usage || estimateUsage(sent, message);
     await assistantModel.addUsage({ purpose, input: used.prompt_tokens, output: used.completion_tokens, cost: deepseek.costOf(used) });
 
     if (finish === 'stopped') {
       messages.push({ role: 'assistant', content: message.content || '(réponse interrompue)', reasoning_content: message.reasoning_content });
-      return { answer: message.content, title, stopped: true };
+      return { answer: message.content, stopped: true };
     }
     if (!message.tool_calls) {
       if (!message.content.trim()) throw deepseek.failure('DeepSeek n\'a rien répondu. Réessayez.');
       messages.push(message);
-      return { answer: message.content, title, stopped: false };
+      return { answer: message.content, stopped: false };
     }
 
     if (message.content) onRestart?.(); // words said before looking something up are not the answer
@@ -61,4 +60,19 @@ async function run({ system, messages, purpose, effort, wantsTitle = false, maxR
   }
 }
 
-module.exports = { run };
+/** A short title for a conversation, or null. Asked apart, from the small model: V4 Pro cannot give one. */
+async function suggestTitle(question) {
+  await checkBudget();
+  const { message, usage } = await deepseek.complete({
+    model: deepseek.SMALL_MODEL, thinking: { type: 'disabled' }, max_tokens: 40,
+    messages: [{ role: 'system', content: prompt.TITLE }, { role: 'user', content: question }],
+  }, { signal: AbortSignal.timeout(TITLE_PATIENCE_MS) });
+  if (usage) {
+    await assistantModel.addUsage({
+      purpose: 'CHAT', input: usage.prompt_tokens, output: usage.completion_tokens, cost: deepseek.costOf(usage, new Date(), deepseek.SMALL_MODEL),
+    });
+  }
+  return message.content.split('\n')[0].replace(/^[\s"«*#]+|[\s"».*]+$/g, '').slice(0, 80) || null;
+}
+
+module.exports = { run, suggestTitle };
