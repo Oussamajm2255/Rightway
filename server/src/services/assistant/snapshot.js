@@ -10,24 +10,25 @@ const names = (list, count) => list.slice(0, count).map((p) => p.produit);
 
 async function build() {
   const today = day();
-  const [month, declared, closed, team, open, late, out, low, asleep, pending, vehicles] = await Promise.all([
-    tools.read('bilan', { du: `${today.slice(0, 8)}01` }), tools.read('ventes', { par: 'commercial', base: 'declaration', du: today }),
+  const [month, recent, declared, closed, team, open, late, out, low, asleep, pending, vehicles] = await Promise.all([
+    tools.read('bilan', { du: `${today.slice(0, 8)}01` }), tools.read('bilan'), tools.read('ventes', { par: 'commercial', base: 'declaration', du: today }),
     tools.read('ventes', { par: 'total', du: today }), tools.read('commerciaux'), tools.read('livraisons'), tools.read('livraisons', { en_retard: true }),
     tools.read('stock', { filtre: 'rupture' }), tools.read('stock', { filtre: 'faible', tri: 'jours_restants' }), tools.read('stock', { filtre: 'dormant', tri: 'valeur' }),
     tools.read('a_traiter'), tools.read('vehicules_en_direct'),
   ]);
   return {
     releve_le: moment(new Date()),
-    mois_en_cours: month.periode, meme_duree_avant: month.periode_precedente, stock_au_prix_de_vente: month.stock_aujourdhui_au_prix_de_vente,
+    mois_en_cours: month.periode, meme_duree_avant: month.periode_precedente,
+    derniers_30_jours: recent.periode, les_30_jours_d_avant: recent.periode_precedente, stock_au_prix_de_vente: month.stock_aujourdhui_au_prix_de_vente,
     aujourdhui: {
       ventes_declarees: declared.total, par_commercial: declared.liste.map((c) => ({ nom: c.commercial, vendues: c.vendues, ca: c.chiffre_affaires })),
       ca_cloture: closed.total.chiffre_affaires,
     },
     commerciaux_30_jours: team.liste.map((c) => ({
-      nom: c.commercial, ca: c.chiffre_affaires, livraisons: c.livraisons_cloturees, taux_vendu_pct: c.taux_vendu_pct, ouvertes: c.livraisons_ouvertes, ecarts_non_payes: c.ecarts_non_payes || undefined,
+      nom: c.commercial, compte: c.compte === 'actif' ? undefined : c.compte, ca: c.chiffre_affaires, livraisons: c.livraisons_cloturees, taux_vendu_pct: c.taux_vendu_pct, ouvertes: c.livraisons_ouvertes, ecarts_non_payes: c.ecarts_non_payes || undefined,
     })),
     livraisons_ouvertes: open.par_statut,
-    livraisons_qui_trainent: late.liste.slice(0, 8).map((l) => ({ ref: l.reference, lien: l.lien, commercial: l.commercial, statut: l.statut, jours: l.jours_dans_ce_statut })),
+    livraisons_qui_trainent: late.liste.slice(0, 8).map((l) => ({ ref: l.reference, lien: l.lien, commercial: l.commercial, statut: l.statut, jours: l.jours_dans_ce_statut, marchandise: l.marchandise })),
     stock: {
       en_rupture: names(out.liste.filter((p) => p.vendues_30_jours > 0), 10),
       bientot_epuise: low.liste.slice(0, 10).map((p) => `${p.produit} (${p.au_depot} au dépôt, ${p.jours_restants} j)`),

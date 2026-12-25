@@ -31,7 +31,7 @@ async function stock() {
     signals.push({
       topic: 'STOCK_OUT', subject: out.map((p) => p.id).sort().join(','), level: 'WARNING',
       title: plural(out.length, 'produit en rupture', 'produits en rupture'),
-      message: `${names(out.map((p) => p.name))} : plus rien au dépôt alors qu'ils se vendent. Environ ${dinars(lost)} de ventes par semaine en jeu.`,
+      message: `${names(out.map((p) => p.name))} : plus rien au dépôt alors qu'ils se vendent. Environ ${dinars(lost)} de ventes à risque par semaine tant que le dépôt est vide.`,
       question: 'Quels produits sont en rupture au dépôt, et lesquels commander en priorité ?', link_url: '/stock',
       facts: out.slice(0, 8).map((p) => ({ produit: p.name, vendus_30_jours: p.sold_30d, encore_en_tournee: p.on_the_road })),
     });
@@ -90,7 +90,7 @@ async function livraisons() {
       : `La plus ancienne : ${first.reference} (${first.commercial}), ${STATUS[first.status]} depuis ${first.days} jours.`,
     question: 'Quelles livraisons traînent, chez qui, et que faire pour chacune ?',
     link_url: late.length === 1 ? `/livraisons/${first.id}` : '/livraisons',
-    facts: late.slice(0, 10).map((l) => ({ reference: l.reference, commercial: l.commercial, statut: STATUS[l.status], jours: l.days, valeur_chargee: money(l.load_value) })),
+    facts: late.slice(0, 10).map((l) => ({ reference: l.reference, commercial: l.commercial, statut: STATUS[l.status], jours: l.days, valeur_chargee: money(l.load_value), marchandise: l.status === 'EN_ATTENTE_COMMERCIAL' ? 'encore au dépôt, rien n\'est sorti du stock' : 'sortie du dépôt' })),
   }];
 }
 

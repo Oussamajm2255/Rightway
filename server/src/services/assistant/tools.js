@@ -81,6 +81,8 @@ const describeLivraison = (l) => ({
   creee_le: moment(l.created_at), cloturee_le: moment(l.closed_at) || undefined,
   chargees: l.loaded, vendues: l.sold, taux_vendu_pct: percent(l.sold, l.loaded),
   chiffre_affaires: money(l.revenue), valeur_chargee: money(l.load_value), ecarts: l.ecarts ? money(l.ecarts) : undefined,
+  // The stock is only taken out when the commercial confirms
+  marchandise: l.status === 'EN_ATTENTE_COMMERCIAL' ? 'encore au dépôt : jamais confirmée, rien n\'est sorti du stock' : undefined,
 });
 
 const GROUP_LABELS = {
@@ -165,6 +167,8 @@ const TOOLS = [
       const found = (await queries.findStock())
         .filter((p) => keep(p) && (!search || simplified(`${p.id} ${p.name} ${p.category}`).includes(search))).sort(order);
       return {
+        a_savoir: args.filtre === 'rupture'
+          ? 'vendues_30_jours : ventes déjà faites, avant la rupture. Ce n\'est pas une perte passée, mais ce qui ne se vendra plus si le dépôt reste vide.' : undefined,
         valeur_au_depot: {
           prix_achat: money(found.reduce((s, p) => s + p.depot * p.purchase_price, 0)), prix_vente: money(found.reduce((s, p) => s + p.depot * p.selling_price, 0)),
         },
@@ -236,7 +240,7 @@ const TOOLS = [
   },
   {
     name: 'commerciaux',
-    description: 'Résultats de chaque commercial sur une période : chiffre d\'affaires, bénéfice brut, part du chargement vendue, durée des livraisons, annulations, écarts, avances, prélèvements, visites de magasins, rémunération.',
+    description: 'Résultats de chaque commercial sur une période : chiffre d\'affaires, bénéfice brut, part du chargement vendue (le reste revient au dépôt), durée des livraisons, annulations, écarts, avances, prélèvements, visites de magasins, rémunération.',
     parameters: { ...PERIOD, commercial: COMMERCIAL },
     label: (args) => label(args.commercial ? `Résultats de ${args.commercial}` : 'Résultats des commerciaux', args),
     async run(args) {
@@ -246,7 +250,7 @@ const TOOLS = [
       return {
         du: period.from, au: period.to,
         ...rows(list.map((c) => ({
-          commercial: c.name, actif: c.is_active, livraisons_cloturees: c.livraisons, chiffre_affaires: money(c.revenue), benefice_brut: money(c.margin),
+          commercial: c.name, compte: c.is_active ? 'actif' : 'désactivé', livraisons_cloturees: c.livraisons, chiffre_affaires: money(c.revenue), benefice_brut: money(c.margin),
           vendues: c.sold, taux_vendu_pct: percent(c.sold, c.loaded), ca_par_livraison: c.livraisons ? money(c.revenue / c.livraisons) : null,
           duree_moyenne_jours: c.average_days === null ? null : Math.round(c.average_days * 10) / 10, derniere_cloture: moment(c.last_closed_at),
           livraisons_ouvertes: c.open_now, annulees: c.cancelled, ecarts: money(c.ecarts), ecarts_non_payes: money(c.ecarts_unpaid), avances: money(c.avances),
