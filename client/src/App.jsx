@@ -38,6 +38,7 @@ const NewClientPage = lazy(() => import('./pages/NewClientPage'));
 const ScanVisitPage = lazy(() => import('./pages/ScanVisitPage'));
 const VisitsPage = lazy(() => import('./pages/VisitsPage'));
 const VehiclesPage = lazy(() => import('./pages/VehiclesPage'));
+const AssistantPage = lazy(() => import('./pages/AssistantPage'));
 
 function AppRoutes() {
   const { user, loading } = useAuth();
@@ -146,6 +147,16 @@ function AppRoutesInner() {
           <ProtectedRoute>
             <RoleGuard roles={['SUPER_ADMIN', 'COMMERCIAL']}>
               <ClientsPage />
+            </RoleGuard>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/assistant/:id?"
+        element={
+          <ProtectedRoute>
+            <RoleGuard roles={['SUPER_ADMIN']}>
+              <AssistantPage />
             </RoleGuard>
           </ProtectedRoute>
         }

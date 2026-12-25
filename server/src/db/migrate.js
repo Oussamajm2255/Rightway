@@ -325,6 +325,57 @@ const migrations = [
     PRIMARY KEY (vehicle_id, recorded_at)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_vehicle_positions_time ON vehicle_positions(recorded_at)`,
+  `CREATE TABLE IF NOT EXISTS assistant_conversations (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title VARCHAR(120) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  `CREATE TABLE IF NOT EXISTS assistant_turns (
+    id SERIAL PRIMARY KEY,
+    conversation_id UUID NOT NULL REFERENCES assistant_conversations(id) ON DELETE CASCADE,
+    question TEXT NOT NULL,
+    answer TEXT NOT NULL DEFAULT '',
+    steps JSONB NOT NULL DEFAULT '[]',
+    model_messages JSONB NOT NULL DEFAULT '[]',
+    status VARCHAR(10) NOT NULL DEFAULT 'RUNNING' CHECK (status IN ('RUNNING', 'DONE', 'STOPPED', 'ERROR')),
+    error TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    finished_at TIMESTAMPTZ
+  )`,
+  `CREATE TABLE IF NOT EXISTS assistant_usage (
+    id SERIAL PRIMARY KEY,
+    purpose VARCHAR(10) NOT NULL CHECK (purpose IN ('CHAT', 'WATCH')),
+    input_tokens INTEGER NOT NULL,
+    output_tokens INTEGER NOT NULL,
+    cost_usd NUMERIC(12,6) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  `CREATE TABLE IF NOT EXISTS assistant_alerts (
+    id SERIAL PRIMARY KEY,
+    topic VARCHAR(40) NOT NULL,
+    subject VARCHAR(200) NOT NULL,
+    level VARCHAR(10) NOT NULL CHECK (level IN ('INSIGHT', 'WARNING', 'URGENT')),
+    title VARCHAR(120) NOT NULL,
+    message TEXT NOT NULL,
+    question TEXT NOT NULL,
+    link_url TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    shown_at TIMESTAMPTZ,
+    closed_at TIMESTAMPTZ
+  )`,
+  `CREATE TABLE IF NOT EXISTS assistant_mutes (
+    topic VARCHAR(40) PRIMARY KEY,
+    until TIMESTAMPTZ NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_assistant_conversations_user ON assistant_conversations(user_id, updated_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_assistant_turns_conversation ON assistant_turns(conversation_id, id)`,
+  `CREATE INDEX IF NOT EXISTS idx_assistant_usage_date ON assistant_usage(created_at)`,
+  `ALTER TABLE global_settings
+     ADD COLUMN IF NOT EXISTS assistant_language VARCHAR(2) NOT NULL DEFAULT 'fr',
+     ADD COLUMN IF NOT EXISTS assistant_alerts VARCHAR(10) NOT NULL DEFAULT 'ALL',
+     ADD COLUMN IF NOT EXISTS assistant_budget_usd NUMERIC(6,2) NOT NULL DEFAULT 10`,
 ];
 
 async function runMigrations() {

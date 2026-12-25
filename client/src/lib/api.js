@@ -115,6 +115,30 @@ export async function apiGet(endpoint, options) {
   return res.json();
 }
 
+/**
+ * Server-sent events of an endpoint: calls onEvent for each one, until the server closes.
+ * Read with fetch: EventSource cannot send the sign-in header.
+ */
+export async function apiStream(endpoint, { signal, onEvent }) {
+  const res = await request(endpoint, { signal });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw apiError(res, data);
+  }
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    buffer += value;
+    const events = buffer.split('\n\n');
+    buffer = events.pop();
+    for (const event of events) {
+      if (event.startsWith('data: ')) onEvent(JSON.parse(event.slice(6)));
+    }
+  }
+}
+
 export async function apiGetBlob(endpoint) {
   const res = await withRetry(() => request(endpoint));
   if (!res.ok) {

@@ -114,6 +114,18 @@
   color: var(--color-text);
 }
 
+.topbar-assistant {
+  display: flex;
+  padding: 7px;
+  border-radius: var(--radius-md);
+  color: var(--color-primary);
+}
+
+.topbar-assistant:hover,
+.topbar-assistant.active {
+  background: var(--color-primary-subtle-hover);
+}
+
 .notif-dot {
   position: absolute;
   top: 4px;

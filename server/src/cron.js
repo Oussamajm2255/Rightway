@@ -4,6 +4,7 @@ const prelevementModel = require('./models/prelevement');
 const notificationModel = require('./models/notification');
 const vehicleModel = require('./models/vehicle');
 const { generateSalaries } = require('./services/salaries');
+const assistantWatch = require('./services/assistant/watch');
 
 // We need a dummy "system user" or just pick the first SUPER_ADMIN to attribute the generation to
 async function getSystemUserId() {
@@ -168,6 +169,16 @@ function startCron() {
     }
   });
   console.log('Cron job scheduled: daily at 01:00 AM');
+
+  // The assistant looks for something worth a flash message
+  cron.schedule('0 8,13,17 * * 1-6', async () => {
+    try {
+      const count = await assistantWatch.look();
+      if (count) console.log(`Cron: ${count} flash message(s) from the assistant.`);
+    } catch (err) {
+      console.error('Error in the assistant watch:', err);
+    }
+  }, { timezone: 'Africa/Tunis' });
 }
 
 module.exports = { startCron, checkAndGenerateSalaries };

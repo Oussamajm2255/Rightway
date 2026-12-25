@@ -5,6 +5,8 @@ import { apiGet, apiPut } from '../lib/api';
 import useLocationTracker from '../lib/useLocationTracker';
 import NotificationBanner from './NotificationBanner';
 import PullToRefresh from './PullToRefresh';
+import FlashMessage from './assistant/FlashMessage';
+import { AssistantMark } from './assistant/icons';
 import './AppLayout.css';
 
 /* ===== SVG Icon Components ===== */
@@ -179,6 +181,7 @@ function IconVehicles() {
 }
 
 const ICON_MAP = {
+  assistant: AssistantMark,
   dashboard: IconDashboard,
   users: IconUsers,
   products: IconProducts,
@@ -550,6 +553,7 @@ function AppLayout({ children }) {
   const navItems = [];
   if (role === 'SUPER_ADMIN') {
     navItems.push({ to: '/', label: 'Tableau de bord', icon: 'dashboard' });
+    navItems.push({ to: '/assistant', label: 'Assistant', icon: 'assistant' });
     navItems.push({ to: '/users', label: 'Utilisateurs', icon: 'users' });
     navItems.push({ to: '/products', label: 'Produits', icon: 'products' });
     navItems.push({ to: '/stock', label: 'Stock', icon: 'stock' });
@@ -605,6 +609,7 @@ function AppLayout({ children }) {
     if (path.startsWith('/clients/visites')) return 'Visites';
     if (path.startsWith('/clients')) return 'Clients';
     if (path.startsWith('/vehicules')) return 'Véhicules';
+    if (path.startsWith('/assistant')) return 'Assistant';
     if (path.startsWith('/benefits')) return 'Bénéfices & Rentabilité';
     if (path.startsWith('/statistiques')) return 'Statistiques';
     if (path.startsWith('/prelevements')) return 'Prélèvements';
@@ -617,8 +622,10 @@ function AppLayout({ children }) {
   // Mobile bottom-nav: show up to 5 destinations inline. When a role has more
   // than fits (Super Admin), show the 4 primary tabs + a "Menu" button that
   // opens the full drawer — no cramped horizontal scrolling.
-  const showMenuTab = navItems.length > 5;
-  const bottomItems = showMenuTab ? navItems.slice(0, 4) : navItems;
+  // The assistant has its own button in the top bar.
+  const tabs = navItems.filter((item) => item.to !== '/assistant');
+  const showMenuTab = tabs.length > 5;
+  const bottomItems = showMenuTab ? tabs.slice(0, 4) : tabs;
 
   return (
     <div className="app-layout">
@@ -644,6 +651,9 @@ function AppLayout({ children }) {
           <span className="topbar-page-title">{getCurrentPageTitle()}</span>
         </div>
         <div className="topbar-actions">
+          {role === 'SUPER_ADMIN' && (
+            <NavLink to="/assistant" className="topbar-assistant" aria-label="Assistant" title="Demander à l'assistant"><AssistantMark /></NavLink>
+          )}
           <button className="notif-bell" onClick={openNotifPanel} aria-label="Notifications">
             <IconBell />
             <span className={`notif-dot ${unreadCount > 0 ? '' : 'notif-dot-hidden'}`} aria-hidden="true" />
@@ -747,7 +757,7 @@ function AppLayout({ children }) {
         {/* Main Content */}
         <main className="main-content">
           <PullToRefresh onRefresh={async () => { window.location.reload(); }}>
-            <div className="page-transition" key={location.key}>
+            <div className="page-transition" key={location.pathname.startsWith('/assistant') ? 'assistant' : location.key}>
               {children}
             </div>
           </PullToRefresh>
@@ -783,6 +793,8 @@ function AppLayout({ children }) {
           </button>
         )}
       </nav>
+
+      {role === 'SUPER_ADMIN' && <FlashMessage />}
 
       {/* Logout confirmation modal */}
       {showLogoutConfirm && (

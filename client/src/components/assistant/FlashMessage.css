@@ -1,0 +1,121 @@
+/* A short message from the assistant, in the corner */
+.flash {
+  --level: #0369A1;
+  position: fixed;
+  right: var(--space-5);
+  bottom: var(--space-5);
+  z-index: calc(var(--z-overlay) - 10); /* over the page, under every menu and dialog */
+  width: 360px;
+  padding: 14px 16px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-lg);
+  color: var(--color-text);
+  touch-action: pan-y;
+  transition: transform 0.2s, opacity 0.2s;
+  animation: flash-in 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.flash.is-warning { --level: #92400E; }
+
+.flash.is-urgent {
+  --level: #B91C1C;
+  border-color: var(--color-danger-border);
+}
+
+.flash.is-leaving {
+  opacity: 0;
+  transform: translateY(12px);
+}
+
+@keyframes flash-in {
+  from { opacity: 0; transform: translateY(16px); }
+}
+
+.flash header {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 4px;
+  color: var(--level);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.flash button {
+  border: 0;
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.flash button:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+}
+
+.flash header button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin: -10px -10px -8px auto;
+  border-radius: var(--radius-md);
+  color: var(--color-text-secondary);
+}
+
+.flash > strong {
+  display: block;
+  font-size: var(--text-md);
+  line-height: 1.35;
+}
+
+.flash p {
+  margin: 4px 0 6px;
+  color: var(--color-text-secondary);
+  font-size: var(--text-base);
+  line-height: 1.5;
+}
+
+.flash footer {
+  display: flex;
+  gap: 4px;
+  margin: 0 -10px;
+}
+
+.flash footer button {
+  min-height: 40px;
+  padding: 0 10px;
+  border-radius: var(--radius-md);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.flash footer button:hover,
+.flash header button:hover {
+  background: var(--color-surface-hover);
+}
+
+.flash .flash-talk { color: var(--color-primary); }
+
+.flash .flash-mute {
+  margin-left: auto;
+  font-weight: 400;
+}
+
+@media (max-width: 768px) {
+  .flash {
+    right: var(--space-3);
+    bottom: calc(56px + var(--safe-bottom) + var(--space-3)); /* over the bottom menu */
+    left: var(--space-3);
+    width: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flash {
+    animation: none;
+    transition: none;
+  }
+}
