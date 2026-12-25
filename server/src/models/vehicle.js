@@ -72,7 +72,7 @@ async function savePlace({ id, latitude, longitude }, place) {
 async function findAll() {
   const { rows } = await pool.query(
     `SELECT v.id, v.name, v.latitude, v.longitude, v.speed, v.heading, v.ignition, v.odometer_km, v.place,
-            v.recorded_at, v.contact_at, v.driver_id, u.full_name AS driver_name,
+            v.recorded_at, v.contact_at, v.route_until, v.driver_id, u.full_name AS driver_name, u.phone AS driver_phone,
             CASE WHEN v.speed <= $1 THEN COALESCE((
               SELECT MIN(p.recorded_at) FROM vehicle_positions p
               WHERE p.vehicle_id = v.id AND p.recorded_at > COALESCE((

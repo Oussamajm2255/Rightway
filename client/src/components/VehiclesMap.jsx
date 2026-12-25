@@ -12,7 +12,9 @@ const CLOSE_ZOOM = 15;
 const FAR_ZOOM = 12; // below it the cars are drawn smaller
 const GLIDE_MS = 1500;
 const JUMP_M = 3000; // further than this, a glide would cross the map
-const ROOM = { paddingTopLeft: [64, 104], paddingBottomRight: [64, 104] }; // for the cars, their names and the buttons
+// Space for the cars, their names and the buttons around the points shown
+const ROOM = { paddingTopLeft: [64, 104], paddingBottomRight: [64, 104] };
+const roomAbove = (covered) => ({ paddingTopLeft: [48, 96], paddingBottomRight: [48, covered + 56] });
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services';
 
 function VehicleMarker({ vehicle, state, selected, instant, onSelect }) {
@@ -84,33 +86,52 @@ const StoresLayer = memo(function StoresLayer({ stores }) {
   ));
 });
 
-/** Moves the map when the page asks for new points, and keeps a followed car in the centre. */
-function Camera({ camera, followed, onDrag }) {
+/** Moves the map when the page asks for new points, and keeps a followed car in the centre of what the sheet leaves visible. */
+function Camera({ camera, followed, covered, onDrag }) {
   const map = useMap();
   const markFar = () => map.getContainer().classList.toggle('far', map.getZoom() < FAR_ZOOM);
   useMapEvents({ dragstart: onDrag, zoomend: markFar });
   useEffect(markFar, [map]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const centreOn = (point, zoom) => map.unproject(map.project(point, zoom).add([0, covered / 2]), zoom);
+
+  const shown = useRef(null);
+  const touched = useRef(false); // moved by hand since
+  useEffect(() => {
+    const box = map.getContainer();
+    const touch = () => { touched.current = true; };
+    box.addEventListener('touchstart', touch, { passive: true });
+    return () => box.removeEventListener('touchstart', touch);
+  }, [map]);
+
   useEffect(() => {
     if (!camera?.points.length) return;
-    if (camera.points.length === 1) map.setView(camera.points[0], Math.max(map.getZoom(), CLOSE_ZOOM));
-    else map.fitBounds(camera.points, { ...ROOM, maxZoom: CLOSE_ZOOM });
-  }, [camera, map]);
+    const isNew = camera !== shown.current;
+    if (!isNew && (touched.current || followed)) return; // only the sheet moved
+    shown.current = camera;
+    touched.current = false;
+    if (camera.points.length === 1) {
+      const zoom = Math.max(map.getZoom(), CLOSE_ZOOM);
+      map.setView(centreOn(camera.points[0], zoom), zoom);
+    } else {
+      map.fitBounds(camera.points, { ...(covered ? roomAbove(covered) : ROOM), maxZoom: CLOSE_ZOOM });
+    }
+  }, [camera, covered, map]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const lat = followed?.latitude;
   const lng = followed?.longitude;
   useEffect(() => {
-    if (lat !== undefined) map.panTo([lat, lng], { duration: GLIDE_MS / 1000, easeLinearity: 1 });
-  }, [lat, lng, map]);
+    if (lat !== undefined) map.panTo(centreOn([lat, lng], map.getZoom()), { duration: GLIDE_MS / 1000, easeLinearity: 1 });
+  }, [lat, lng, covered, map]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return null;
 }
 
 /**
  * vehicles: [{ vehicle, state }] to show, `instant` without gliding to a new position. day: route to draw. focus: event to point at.
- * camera: { points } to move to, a new object each time.
+ * camera: { points } to move to, a new object each time. covered: pixels hidden at the bottom.
  */
-function VehiclesMap({ vehicles, instant, selectedId, onSelect, day, focus, stores, camera, followed, onDrag }) {
+function VehiclesMap({ vehicles, instant, selectedId, onSelect, day, focus, stores, camera, followed, covered, onDrag }) {
   const [satellite, setSatellite] = useState(false);
   const [showStores, setShowStores] = useState(false);
 
@@ -138,7 +159,7 @@ function VehiclesMap({ vehicles, instant, selectedId, onSelect, day, focus, stor
           <VehicleMarker key={vehicle.id} vehicle={vehicle} state={state} selected={vehicle.id === selectedId}
             instant={instant} onSelect={() => onSelect(vehicle.id)} />
         ))}
-        <Camera camera={camera} followed={followed} onDrag={onDrag} />
+        <Camera camera={camera} followed={followed} covered={covered} onDrag={onDrag} />
       </MapContainer>
 
       <div className="vehicles-map-tools">

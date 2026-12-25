@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import doblo from '../assets/doblo.svg';
 import fiorino from '../assets/fiorino.svg';
-import { STATES, vehicleName } from '../lib/vehicles';
+import { STATES, shortName, vehicleName } from '../lib/vehicles';
 
 // Widths to scale: a Doblo is longer than a Fiorino, which also stands for any other small van
 const FIORINO = { src: fiorino, width: 62 };
@@ -33,7 +33,8 @@ function VehiclePin({ vehicle, state, selected }) {
       {isMoving && <span className="vehicle-pin-arrow" style={{ transform: `rotate(${vehicle.heading}deg)` }} />}
       <img src={src} width={width} alt="" draggable="false" className={facesWest.current ? 'west' : undefined} />
       <span className={goesSouth ? 'vehicle-pin-label above' : 'vehicle-pin-label'}>
-        <strong>{vehicle.driver_name || plate || model}</strong>
+        <strong className="vehicle-pin-name">{vehicle.driver_name || plate || model}</strong>
+        <strong className="vehicle-pin-short">{shortName(vehicle)}</strong>
         <span>{model} · {DETAILS[state](vehicle)}</span>
       </span>
     </div>

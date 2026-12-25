@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import MapSheet from '../components/MapSheet';
 import VehicleCard from '../components/VehicleCard';
-import VehicleEvents from '../components/VehicleEvents';
+import VehicleChips from '../components/VehicleChips';
+import VehicleEvents, { FocusedEvent } from '../components/VehicleEvents';
 import VehiclesMap from '../components/VehiclesMap';
 import RoutePlayback from '../components/RoutePlayback';
 import useLiveData from '../lib/useLiveData';
 import { toYMD } from '../lib/datePresets';
-import { STATES, formatDuration, formatKm, formatMoment, pointAt, vehicleName, vehicleState } from '../lib/vehicles';
+import { formatDate } from '../lib/utils';
+import { STATES, formatDuration, formatKm, formatMoment, isCopying, pointAt, vehicleName, vehicleState } from '../lib/vehicles';
 import './VehiclesPage.css';
 
 const LIVE_MS = 10_000;
@@ -36,10 +39,18 @@ function countStates(shown) {
     .join(' · ');
 }
 
-function TrackingNotice({ tracking, now }) {
+function TrackingNotice({ tracking, vehicles, now }) {
   if (!tracking.configured) return <div className="vehicles-notice">Le suivi GPS n'est pas encore relié à la plateforme.</div>;
   if (tracking.refused) return <div className="error-banner">La plateforme GPS refuse le compte utilisé par Right Way. Les positions ne sont plus actualisées.</div>;
-  if (!tracking.failing) return null;
+  const behind = vehicles.filter(isCopying).map((v) => v.route_until).sort();
+  if (!tracking.failing && behind.length === 0) return null;
+  if (!tracking.failing) {
+    return (
+      <div className="vehicles-notice">
+        Copie de l'historique en cours : arrivée au {formatDate(behind[0])}. Les jours suivants s'ajoutent tout seuls.
+      </div>
+    );
+  }
   return (
     <div className="vehicles-notice">
       La plateforme GPS ne répond pas.
@@ -66,7 +77,7 @@ function DayField({ date, onChange }) {
 
 function VehicleSelect({ vehicles, value, onChange, all }) {
   return (
-    <select className="form-input" aria-label="Véhicule" value={value ?? ''} onChange={(e) => onChange(Number(e.target.value) || null)}>
+    <select className="form-input vehicle-select" aria-label="Véhicule" value={value ?? ''} onChange={(e) => onChange(Number(e.target.value) || null)}>
       {all && <option value="">Tous les véhicules</option>}
       {vehicles.map((v) => <option key={v.id} value={v.id}>{vehicleName(v).model} {vehicleName(v).plate}</option>)}
     </select>
@@ -82,6 +93,8 @@ function VehiclesPage() {
   const [focus, setFocus] = useState(null);
   const [cursor, setCursor] = useState(0);
   const [camera, setCamera] = useState(null); // { points }: a new object moves the map
+  const [covered, setCovered] = useState(0); // pixels of the map under the sheet
+  const sheet = useRef(null);
 
   const today = toYMD(new Date());
   const live = useLiveData('/vehicles', LIVE_MS);
@@ -125,19 +138,20 @@ function VehiclesPage() {
     setTab(key);
     setFocus(null);
     setFollowing(false);
+    sheet.current.showMap();
     if (key === 'live') showAll();
   }
 
   function selectVehicle(id) {
     if (tab === 'history') return; // the car being replayed
-    if (tab === 'live' && id === selectedId) {
-      setSelectedId(null);
+    sheet.current.showMap();
+    setTab('live');
+    setSelectedId(id);
+    const vehicle = byId.get(id);
+    if (!vehicle) {
       showAll();
       return;
     }
-    const vehicle = byId.get(id);
-    setTab('live');
-    setSelectedId(id);
     if (!vehicle.recorded_at) return;
     setFollowing(true);
     setCamera({ points: [[vehicle.latitude, vehicle.longitude]] });
@@ -149,7 +163,18 @@ function VehiclesPage() {
     openTab('history');
   }
 
+  function chooseVehicle(id) {
+    if (tab === 'live') {
+      selectVehicle(id);
+      return;
+    }
+    setSelectedId(id);
+    setFocus(null);
+    sheet.current.raise();
+  }
+
   const focusOn = useCallback((event) => {
+    sheet.current.showMap();
     setFocus(event);
     setCamera({ points: [[event.latitude, event.longitude]] });
   }, []);
@@ -174,81 +199,84 @@ function VehiclesPage() {
 
   return (
     <div className="vehicles-page" data-no-pull-refresh>
-      <section className="vehicles-map" aria-label="Carte des véhicules">
+      <section className="vehicles-map" aria-label="Carte des véhicules" style={{ '--covered': `${covered}px` }}>
         <VehiclesMap vehicles={onMap} instant={tab === 'history'} selectedId={selectedId} onSelect={selectVehicle}
           day={tab === 'history' && hasRoute ? day : null} focus={focus} stores={stores.data?.stores || NONE} camera={camera}
-          followed={tab === 'live' && following ? selected : null} onDrag={() => setFollowing(false)} />
+          followed={tab === 'live' && following ? selected : null} covered={covered} onDrag={() => setFollowing(false)} />
         {tab === 'live' && isReady && (
           <button type="button" className="map-show-all" onClick={showAll}>Voir tous les véhicules</button>
         )}
       </section>
 
-      <section className="vehicles-panel">
-        <nav className="vehicles-tabs" aria-label="Suivi des véhicules">
-          {TABS.map((t) => (
-            <button key={t.key} type="button" aria-current={tab === t.key ? 'page' : undefined} onClick={() => openTab(t.key)}>{t.label}</button>
-          ))}
-        </nav>
+      <MapSheet ref={sheet} onRest={setCovered} header={(
+        <>
+          <nav className="vehicles-tabs" aria-label="Suivi des véhicules">
+            {TABS.map((t) => (
+              <button key={t.key} type="button" aria-current={tab === t.key ? 'page' : undefined} onClick={() => openTab(t.key)}>{t.label}</button>
+            ))}
+          </nav>
+          <VehicleChips all={tab !== 'history'} vehicles={vehicles} now={now} value={tab === 'history' ? historyId : selectedId} onChange={chooseVehicle} />
+        </>
+      )}>
+        {error && <div className="error-banner">{error}</div>}
+        {live.data && <TrackingNotice tracking={live.data.tracking} vehicles={vehicles} now={now} />}
+        {!live.data && !live.error && <div className="loading-state">Chargement...</div>}
+        {live.data?.tracking.configured && !live.data.tracking.refused && vehicles.length === 0 && (
+          <div className="loading-state">Lecture des véhicules...</div>
+        )}
 
-        <div className="vehicles-panel-body">
-          {error && <div className="error-banner">{error}</div>}
-          {live.data && <TrackingNotice tracking={live.data.tracking} now={now} />}
-          {!live.data && !live.error && <div className="loading-state">Chargement...</div>}
-          {live.data?.tracking.configured && !live.data.tracking.refused && vehicles.length === 0 && (
-            <div className="loading-state">Lecture des véhicules...</div>
-          )}
+        {tab === 'live' && vehicles.length > 0 && (
+          <>
+            <p className="vehicles-summary">{countStates(vehicles.map((v) => ({ state: vehicleState(v, now) })))}</p>
+            <ul className={selected ? 'vehicle-list has-selection' : 'vehicle-list'}>
+              {vehicles.map((v) => (
+                <VehicleCard key={v.id} vehicle={v} state={vehicleState(v, now)} now={now} today={isCopying(v) ? undefined : todayDay.data?.totals[v.id]}
+                  selected={v.id === selectedId} onSelect={() => selectVehicle(v.id === selectedId ? null : v.id)} onHistory={() => openHistory(v.id)}
+                  onDriverSaved={(list) => live.setData({ ...live.data, vehicles: list })} />
+              ))}
+            </ul>
+          </>
+        )}
 
-          {tab === 'live' && vehicles.length > 0 && (
-            <>
-              <p className="vehicles-summary">{countStates(vehicles.map((v) => ({ state: vehicleState(v, now) })))}</p>
-              <ul className="vehicle-list">
-                {vehicles.map((v) => (
-                  <VehicleCard key={v.id} vehicle={v} state={vehicleState(v, now)} now={now} today={todayDay.data?.totals[v.id]}
-                    selected={v.id === selectedId} onSelect={() => selectVehicle(v.id)} onHistory={() => openHistory(v.id)}
-                    onDriverSaved={(list) => live.setData({ ...live.data, vehicles: list })} />
-                ))}
-              </ul>
-            </>
-          )}
+        {tab === 'events' && vehicles.length > 0 && (
+          <>
+            <FocusedEvent events={events} vehicles={byId} focus={focus} onFocus={focusOn} />
+            <DayField date={date} onChange={(d) => { setDate(d); setFocus(null); }} />
+            <div className="vehicles-filters">
+              <VehicleSelect all vehicles={vehicles} value={selectedId} onChange={chooseVehicle} />
+              <select className="form-input" aria-label="Type d'événement" value={filter} onChange={(e) => setFilter(e.target.value)}>
+                {EVENT_FILTERS.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
+              </select>
+            </div>
+            {!dayEvents.data ? (!dayEvents.error && <div className="loading-state">Chargement...</div>)
+              : events.length === 0 ? <div className="empty-state"><p className="empty-state-title">Aucun événement</p></div>
+                : <VehicleEvents events={events} vehicles={byId} focus={focus} onFocus={focusOn} />}
+          </>
+        )}
 
-          {tab === 'events' && vehicles.length > 0 && (
-            <>
-              <DayField date={date} onChange={(d) => { setDate(d); setFocus(null); }} />
-              <div className="vehicles-filters">
-                <VehicleSelect all vehicles={vehicles} value={selectedId} onChange={setSelectedId} />
-                <select className="form-input" aria-label="Type d'événement" value={filter} onChange={(e) => setFilter(e.target.value)}>
-                  {EVENT_FILTERS.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
-                </select>
-              </div>
-              {!dayEvents.data ? (!dayEvents.error && <div className="loading-state">Chargement...</div>)
-                : events.length === 0 ? <div className="empty-state"><p className="empty-state-title">Aucun événement</p></div>
-                  : <VehicleEvents events={events} vehicles={byId} focus={focus} onFocus={focusOn} />}
-            </>
-          )}
-
-          {tab === 'history' && vehicles.length > 0 && (
-            <>
-              <div className="vehicles-filters">
-                <VehicleSelect vehicles={vehicles} value={historyId} onChange={(id) => { setSelectedId(id); setFocus(null); }} />
-              </div>
-              <DayField date={date} onChange={(d) => { setDate(d); setFocus(null); }} />
-              {!day ? (!route.error && <div className="loading-state">Chargement...</div>)
-                : !hasRoute ? <div className="empty-state"><p className="empty-state-title">Aucune position ce jour-là</p></div> : (
-                  <>
-                    <dl className="day-totals">
-                      <div><dt>Distance</dt><dd>{formatKm(day.totals.distance_m)}</dd></div>
-                      <div><dt>Conduite</dt><dd>{formatDuration(day.totals.driving_min * 60_000)}</dd></div>
-                      <div><dt>Moteur au ralenti</dt><dd>{formatDuration(day.totals.idling_min * 60_000)}</dd></div>
-                      <div><dt>Vitesse max</dt><dd>{day.totals.max_speed} km/h</dd></div>
-                    </dl>
-                    <RoutePlayback points={day.points} cursor={cursor} onChange={setCursor} />
-                    <VehicleEvents events={historyEvents} focus={focus} onFocus={focusOn} />
-                  </>
-                )}
-            </>
-          )}
-        </div>
-      </section>
+        {tab === 'history' && vehicles.length > 0 && (
+          <>
+            <FocusedEvent events={historyEvents} focus={focus} onFocus={focusOn} />
+            <div className="vehicles-filters">
+              <VehicleSelect vehicles={vehicles} value={historyId} onChange={chooseVehicle} />
+            </div>
+            <DayField date={date} onChange={(d) => { setDate(d); setFocus(null); }} />
+            {!day ? (!route.error && <div className="loading-state">Chargement...</div>)
+              : !hasRoute ? <div className="empty-state"><p className="empty-state-title">{isCopying(byId.get(historyId)) ? 'Ce jour n\'est pas encore copié' : 'Aucune position ce jour-là'}</p></div> : (
+                <>
+                  <RoutePlayback points={day.points} cursor={cursor} onChange={setCursor} />
+                  <dl className="day-totals">
+                    <div><dt>Distance</dt><dd>{formatKm(day.totals.distance_m)}</dd></div>
+                    <div><dt>Conduite</dt><dd>{formatDuration(day.totals.driving_min * 60_000)}</dd></div>
+                    <div><dt>Moteur au ralenti</dt><dd>{formatDuration(day.totals.idling_min * 60_000)}</dd></div>
+                    <div><dt>Vitesse max</dt><dd>{day.totals.max_speed} km/h</dd></div>
+                  </dl>
+                  <VehicleEvents events={historyEvents} focus={focus} onFocus={focusOn} />
+                </>
+              )}
+          </>
+        )}
+      </MapSheet>
     </div>
   );
 }

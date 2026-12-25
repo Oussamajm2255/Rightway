@@ -20,12 +20,21 @@ export function vehicleState(vehicle, now) {
   return vehicle.ignition ? 'IDLE' : 'PARKED';
 }
 
+/** Its route is copied day by day after a car is added or a long outage: what is newer than route_until is still missing. */
+export const isCopying = (vehicle) => new Date(vehicle.recorded_at) - new Date(vehicle.route_until) > 60 * MIN;
+
 /** The GPS platform names a car "Fiorino 222tu4472". */
 export function vehicleName({ name }) {
   const found = name.match(/^(.*?)\s*(\d{2,3})\s*tu\s*(\d{1,4})$/i);
   return found
     ? { model: found[1] || 'Véhicule', plate: `${found[2]} TU ${found[3]}` }
     : { model: name, plate: null };
+}
+
+/** What to call a car where space is short: its driver's first name, or its plate. */
+export function shortName(vehicle) {
+  const { model, plate } = vehicleName(vehicle);
+  return vehicle.driver_name?.trim().split(/\s+/)[0] || plate || model;
 }
 
 export function formatDuration(ms) {

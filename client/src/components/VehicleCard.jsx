@@ -81,6 +81,7 @@ function VehicleCard({ vehicle, state, now, today, selected, onSelect, onHistory
           )}
           <DriverSelect vehicle={vehicle} onSaved={onDriverSaved} />
           <div className="vehicle-card-actions">
+            {vehicle.driver_phone && <a className="btn btn-primary btn-sm" href={`tel:${vehicle.driver_phone.replace(/\s/g, '')}`}>Appeler</a>}
             <button type="button" className="btn btn-secondary btn-sm" onClick={onHistory}>Trajet du jour</button>
             {vehicle.recorded_at && (
               <a className="btn btn-secondary btn-sm" href={mapUrl(vehicle)} target="_blank" rel="noopener noreferrer">Google Maps</a>

@@ -1,4 +1,4 @@
-/* Map beside the panel on a computer, above it on a phone */
+/* Map beside the panel on a computer, under a pull-up sheet on a phone */
 .vehicles-page {
   display: flex;
   flex-direction: row-reverse;
@@ -17,18 +17,35 @@
   height: 100%;
 }
 
-.vehicles-panel {
+.map-sheet {
   display: flex;
-  flex-direction: column;
   width: 380px;
   background: var(--color-surface);
   border-right: 1px solid var(--color-border);
 }
 
-.vehicles-panel-body {
+.map-sheet-card {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.map-sheet-body {
   flex: 1;
   overflow-y: auto;
   padding: var(--space-4);
+}
+
+/* Only on a phone */
+.map-sheet-low,
+.map-sheet-half,
+.map-sheet-handle,
+.map-sheet-back,
+.vehicle-chips,
+.vehicle-pin-short,
+.focused-event {
+  display: none;
 }
 
 .vehicles-tabs {
@@ -518,11 +535,6 @@
   transform: scale(calc(1 / var(--size))) translateX(-50%);
 }
 
-@media (max-width: 767px) {
-  .far .vehicle-pin:not(.selected) { --size: 0.6; }
-  .far .vehicle-pin:not(.selected) .vehicle-pin-label span { display: none; }
-}
-
 .vehicle-pin-label strong {
   font-size: var(--text-sm);
   text-transform: capitalize;
@@ -581,24 +593,267 @@
 
 @media (max-width: 768px) {
   .vehicles-page {
-    flex-direction: column;
-    height: auto;
+    --nav: calc(56px + var(--safe-bottom));
+    --low: 126px; /* what stays visible of the sheet when it is down: handle, tabs and cars */
+    position: relative;
+    display: block;
+    height: calc(100vh - 53px - var(--safe-top) - var(--nav));
+    height: calc(100dvh - 53px - var(--safe-top) - var(--nav));
+    overflow: hidden;
+  }
+
+  body.capacitor-native .vehicles-page {
+    --nav: calc(56px + max(env(safe-area-inset-bottom, 24px), 24px));
   }
 
   .vehicles-map {
+    height: 100%;
+  }
+
+  .vehicles-map .leaflet-control-zoom,
+  .map-show-all {
+    display: none;
+  }
+
+  .vehicles-map .leaflet-bottom {
+    bottom: var(--covered);
+  }
+
+  /* The sheet: the scrolling area lies over the whole map, but lets touches through where the sheet is not */
+  .map-sheet {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: auto;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-snap-type: y mandatory;
+    scrollbar-width: none;
+    border: 0;
+    background: none;
+    pointer-events: none;
+  }
+
+  .map-sheet::-webkit-scrollbar,
+  .vehicle-chips::-webkit-scrollbar {
+    display: none;
+  }
+
+  .map-sheet-low,
+  .map-sheet-half {
+    display: block;
+    height: calc(50% - var(--low));
+    scroll-snap-align: start;
+  }
+
+  .map-sheet-half {
+    height: 50%;
+  }
+
+  .map-sheet-card {
+    display: block;
+    min-height: 100%;
+    border-radius: 18px 18px 0 0;
+    background: var(--color-surface);
+    box-shadow: 0 -6px 24px rgba(15, 23, 42, 0.18);
+    pointer-events: auto;
+    scroll-snap-align: start;
+  }
+
+  .map-sheet-head {
     position: sticky;
-    top: calc(52px + var(--safe-top));
-    z-index: 1;
-    flex: none;
-    height: 46vh;
+    top: 0;
+    z-index: 2;
+    border-bottom: 1px solid var(--color-border);
+    border-radius: inherit;
+    background: var(--color-surface);
   }
 
-  .vehicles-panel {
+  .map-sheet-handle {
+    display: block;
     width: 100%;
-    border-right: 0;
+    height: 22px;
+    border: 0;
+    background: none;
+    cursor: pointer;
   }
 
-  .vehicles-panel-body {
-    overflow-y: visible;
+  .map-sheet-handle::before {
+    display: block;
+    width: 40px;
+    height: 5px;
+    margin: 0 auto;
+    border-radius: 3px;
+    background: var(--color-border-strong, #CBD5E1);
+    content: '';
   }
+
+  .map-sheet-body {
+    padding: var(--space-3) var(--space-3) 72px;
+  }
+
+  .map-sheet-back {
+    position: absolute;
+    bottom: 16px;
+    left: 50%;
+    display: block;
+    min-height: 44px;
+    padding: 0 var(--space-5);
+    border: 0;
+    border-radius: var(--radius-full);
+    background: var(--color-ink);
+    box-shadow: var(--shadow-lg);
+    color: #fff;
+    font: 600 var(--text-base) var(--font-family);
+    transform: translateX(-50%);
+  }
+
+  /* Tabs as one switch, cars as buttons */
+  .vehicles-tabs {
+    margin: 0 var(--space-3);
+    padding: 3px;
+    border: 0;
+    border-radius: var(--radius-lg);
+    background: var(--color-page);
+  }
+
+  .vehicles-tabs button {
+    min-height: 40px;
+    border: 0;
+    border-radius: var(--radius-md);
+  }
+
+  .vehicles-tabs button[aria-current] {
+    background: var(--color-surface);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .vehicle-chips {
+    position: relative;
+    display: flex;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .vehicle-chips button {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 6px;
+    min-height: 40px;
+    padding: 0 14px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-full);
+    background: var(--color-surface);
+    color: var(--color-text);
+    font: 600 var(--text-base) var(--font-family);
+    text-transform: capitalize;
+  }
+
+  .vehicle-chips button[class]::before {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--state);
+    content: '';
+  }
+
+  .vehicle-chips button[aria-pressed='true'] {
+    border-color: var(--color-primary);
+    background: var(--color-primary);
+    color: #fff;
+  }
+
+  .vehicle-chips button[aria-pressed='true']::before {
+    box-shadow: 0 0 0 2px #fff;
+  }
+
+  .vehicle-select {
+    display: none;
+  }
+
+  .vehicles-filters:not(:has(select:not(.vehicle-select))) {
+    display: none;
+  }
+
+  /* One car at a time once it is chosen: the map above already shows the spot */
+  .vehicles-summary:has(+ .has-selection),
+  .has-selection .vehicle-card:not(.selected),
+  .vehicle-card.selected .vehicle-place-map,
+  .vehicle-card.selected .vehicle-place-dot {
+    display: none;
+  }
+
+  .vehicle-card.selected {
+    border: 0;
+    box-shadow: none;
+  }
+
+  .vehicle-card.selected .vehicle-card-main {
+    padding: 0 var(--space-1);
+  }
+
+  .vehicle-card.selected .vehicle-place {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px var(--space-2);
+    min-height: 0;
+    padding: var(--space-3);
+  }
+
+  .vehicle-card.selected .vehicle-place-title {
+    width: 100%;
+  }
+
+  .focused-event {
+    display: grid;
+    gap: var(--space-3);
+    margin-bottom: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--color-primary);
+    border-radius: var(--radius-lg);
+    background: var(--color-primary-subtle);
+  }
+
+  .focused-event-actions {
+    display: grid;
+    grid-template-columns: 56px 1fr 56px;
+    gap: var(--space-2);
+  }
+
+  .focused-event-actions .btn {
+    min-height: 44px;
+  }
+
+  .vehicle-card-more {
+    padding: var(--space-3) var(--space-1);
+    border-top: 0;
+  }
+
+  .vehicle-card-actions {
+    order: -1;
+  }
+
+  .vehicle-card-actions > *,
+  .route-playback .btn,
+  .day-field .btn {
+    min-height: 44px;
+  }
+
+  .day-field .btn {
+    min-width: 44px;
+    font-size: var(--text-lg);
+  }
+
+  .route-playback input {
+    height: 44px;
+  }
+
+  /* Zoomed out, only first names: the cars are close to each other */
+  .far .vehicle-pin:not(.selected) { --size: 0.6; }
+  .far .vehicle-pin:not(.selected) .vehicle-pin-label > :not(.vehicle-pin-short) { display: none; }
+  .far .vehicle-pin:not(.selected) .vehicle-pin-short { display: block; }
 }
