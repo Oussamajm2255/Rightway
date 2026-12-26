@@ -51,13 +51,13 @@ function previousPeriod({ from, to }) {
   return { from: day(start, Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS) + 1), to: before };
 }
 
-/** What a commercial leaves once paid, over the days they were there. Unknown for someone who left. */
-function afterPay(c, { from, to }) {
-  if (!c.is_active || c.role !== 'COMMERCIAL') return undefined;
+/** What a commercial costs (pay over the days they were there, and tour expenses) and leaves. Unknown for someone who left. */
+function costsAndRest(c, { from, to }) {
+  if (!c.is_active || c.role !== 'COMMERCIAL') return {};
   const start = c.since > from ? c.since : from;
   const days = Math.max(0, Math.round((Date.parse(to) - Date.parse(start)) / DAY_MS) + 1);
   const pay = c.remuneration_type === 'SALAIRE' ? (c.salary * 12 * days) / 365 : c.revenue * 0.1;
-  return Math.round(c.margin - pay - c.costs);
+  return { salaire_et_frais: Math.round(pay + c.costs), reste_apres_salaire_et_frais: Math.round(c.margin - pay - c.costs) };
 }
 
 const COVER_DAYS = 15;
@@ -292,7 +292,7 @@ const TOOLS = [
           vendues: c.sold, taux_vendu_pct: percent(c.sold, c.loaded), ca_par_livraison: c.livraisons ? money(c.revenue / c.livraisons) : null,
           duree_moyenne_jours: c.average_days === null ? null : Math.round(c.average_days * 10) / 10, derniere_cloture: moment(c.last_closed_at),
           livraisons_ouvertes: c.open_now, annulees: c.cancelled, ecarts: money(c.ecarts), ecarts_non_payes: money(c.ecarts_unpaid), avances: money(c.avances),
-          frais_de_tournee: money(c.costs), reste_apres_salaire_et_frais: afterPay(c, period), visites_scannees: c.visits,
+          frais_de_tournee: money(c.costs), ...costsAndRest(c, period), visites_scannees: c.visits,
           remuneration: c.remuneration_type === 'SALAIRE' ? `salaire ${money(c.salary)} DT` : 'commission 10 %',
         }))),
       };
@@ -326,6 +326,8 @@ const TOOLS = [
         for (const category of list) {
           category.principales = items.filter((i) => i.category === category.categorie).slice(0, 4)
             .map((i) => ({ libelle: i.label, montant: money(i.amount), operations: i.count }));
+          const rest = category.montant - category.principales.reduce((sum, i) => sum + i.montant, 0);
+          if (rest >= 0.001) category.principales.push({ libelle: 'Le reste', montant: money(rest) });
         }
       }
       return { du: filters.from, au: filters.to, total: money(list.reduce((s, e) => s + e.montant, 0)), ...rows(list, args.limite) };
@@ -381,7 +383,16 @@ const TOOLS = [
       const single = period.from === period.to;
       const longest = single ? days.flatMap((d) => d.day.stops).sort((a, b) => b.until - b.from - (a.until - a.from)).slice(0, NAMED_PLACES) : [];
       const nameOf = await namePlaces(longest);
-      return rows(days.map(({ date: on, vehicle, day: report }) => {
+      const byVehicle = new Map();
+      for (const { vehicle, day: { totals } } of days) {
+        const sum = byVehicle.get(vehicle.id) || { vehicule: vehicle.name, jours_roules: 0, metres: 0, conduite_ms: 0 };
+        if (totals.distance_m > 1000) sum.jours_roules += 1;
+        sum.metres += totals.distance_m;
+        sum.conduite_ms += totals.driving_ms;
+        byVehicle.set(vehicle.id, sum);
+      }
+      const total_par_vehicule = single ? undefined : [...byVehicle.values()].map(({ metres, conduite_ms, ...v }) => ({ ...v, km: Math.round(metres / 1000), conduite: duration(conduite_ms) }));
+      const list = rows(days.map(({ date: on, vehicle, day: report }) => {
         const { totals, stops, speeding, silences, left_at } = report;
         return {
           jour: on, vehicule: vehicle.name, conducteur: vehicle.driver_name || undefined, km: Math.round(totals.distance_m / 10) / 100,
@@ -394,6 +405,7 @@ const TOOLS = [
           })).slice(0, MAX_ROWS) : undefined,
         };
       }), 200);
+      return { total_par_vehicule, ...list };
     },
   },
   {

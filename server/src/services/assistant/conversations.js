@@ -25,13 +25,13 @@ function recentMessages(turns) {
 }
 
 /** The question with the date, and the latest figures: most answers then need nothing else to be read. */
-async function questionFor(text) {
+async function questionFor(text, { deep, language }) {
   const now = new Date().toLocaleString('fr-FR', { dateStyle: 'full', timeStyle: 'short', timeZone: TIME_ZONE });
   const figures = await Promise.race([
     snapshot.get().catch((err) => { console.error('[assistant] snapshot failed:', err.message); return null; }),
     new Promise((resolve) => setTimeout(resolve, FIGURES_PATIENCE_MS, null)), // the model can still look them up
   ]);
-  return { role: 'user', content: `[${now}]\n${figures ? `<releve>${figures}</releve>\n` : ''}${text}` };
+  return { role: 'user', content: `[${now}]\n${figures ? `<releve>${figures}</releve>\n` : ''}${text}${deep ? `\n\n${prompt.thinkingRule(language)}` : ''}` };
 }
 
 function publicTurn({ id, question, answer, steps, status, error, created_at, finished_at }) {
@@ -81,14 +81,13 @@ async function write(run, { deep }) {
   const { turn } = run;
   const fresh = [{ role: 'user', content: turn.question }];
   try {
-    const [asked, { language }, turns] = await Promise.all([
-      questionFor(turn.question), assistantModel.getSettings(), assistantModel.findTurns(turn.conversation_id),
-    ]);
+    const { language } = await assistantModel.getSettings();
+    const [asked, turns] = await Promise.all([questionFor(turn.question, { deep, language }), assistantModel.findTurns(turn.conversation_id)]);
     fresh[0] = asked;
     const history = recentMessages(turns.filter((t) => t.id !== turn.id));
     const messages = [...history, asked];
     const { answer, stopped } = await agent.run({
-      system: prompt.chat(language), messages, purpose: 'CHAT', effort: deep ? 'high' : 'none',
+      system: prompt.chat(language), messages, purpose: 'CHAT', effort: deep ? 'low' : 'none',
       context: { user_id: run.user_id }, signal: run.controller.signal,
       onThought: (text, options) => addThought(run, text, options),
       onText: (text) => { endThought(run); turn.answer += text; send(run, { type: 'text', text }); },
