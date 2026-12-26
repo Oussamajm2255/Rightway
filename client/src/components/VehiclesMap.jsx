@@ -110,7 +110,7 @@ function Camera({ camera, followed, covered, onDrag }) {
   const map = useMap();
   const markFar = () => map.getContainer().classList.toggle('far', map.getZoom() < FAR_ZOOM);
   useMapEvents({ dragstart: onDrag, zoomend: markFar });
-  useEffect(markFar, [map]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { markFar(); }, [map]); // eslint-disable-line react-hooks/exhaustive-deps -- what an effect returns is called when leaving
 
   const centreOn = (point, zoom) => map.unproject(map.project(point, zoom).add([0, covered / 2]), zoom);
 
