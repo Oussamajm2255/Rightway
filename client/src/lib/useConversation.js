@@ -16,6 +16,7 @@ function applyEvent(turn, event) {
     case 'text': return { ...turn, answer: turn.answer + event.text };
     case 'restart': return { ...turn, answer: '' };
     case 'steps': return { ...turn, steps: event.steps };
+    case 'thought': return { ...turn, steps: turn.steps.map((s) => (s.id === event.id ? { ...s, text: s.text + event.text } : s)) };
     default: return turn;
   }
 }

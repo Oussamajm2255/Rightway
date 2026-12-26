@@ -1,4 +1,5 @@
 const pool = require('../../db/readOnlyPool');
+const { day } = require('./format');
 
 const query = async (text, params) => (await pool.query(text, params)).rows;
 
@@ -17,9 +18,38 @@ function findCommercials() {
   );
 }
 
+const ALMOST_EMPTY = 1; // units: nothing left to load
+
+/** For each product, how many of the last 30 evenings the depot had nothing left, and since when it is empty now. */
+async function findEmptyDays() {
+  const moves = await query(
+    `SELECT product_id, (created_at AT TIME ZONE 'Africa/Tunis')::date::text AS day,
+            SUM(CASE type WHEN 'SORTIE' THEN -ABS(quantity) WHEN 'RETOUR' THEN ABS(quantity) ELSE quantity END)::int AS change
+     FROM stock_movements WHERE created_at > NOW() - INTERVAL '31 days' GROUP BY 1, 2`
+  );
+  const changes = new Map(moves.map((m) => [`${m.product_id} ${m.day}`, m.change]));
+  const evenings = Array.from({ length: 30 }, (_, i) => day(new Date(), i)); // from today backwards
+  return ({ id, depot }) => {
+    let level = depot;
+    let count = 0;
+    let since = null;
+    let isStillEmpty = depot <= ALMOST_EMPTY;
+    for (const evening of evenings) {
+      if (level <= ALMOST_EMPTY) {
+        count += 1;
+        if (isStillEmpty) since = evening;
+      } else {
+        isStillEmpty = false;
+      }
+      level -= changes.get(`${id} ${evening}`) || 0;
+    }
+    return { empty_days: count, empty_since: since };
+  };
+}
+
 /** Every product on sale: price, what is left, and how fast it sells (last 30 days). */
-function findStock() {
-  return query(
+async function readStock() {
+  const [products, emptyDays] = await Promise.all([query(
     `WITH vendu AS (
        SELECT li.product_id,
               COALESCE(SUM(li.qte_vendue) FILTER (WHERE COALESCE(l.closed_at, NOW()) >= NOW() - INTERVAL '30 days'), 0)::int AS sold_30d,
@@ -42,7 +72,16 @@ function findStock() {
      LEFT JOIN route ON route.product_id = p.id
      WHERE p.is_active
      ORDER BY p.name`
-  ).then((rows) => rows.map((p) => ({ ...p, days_left: p.sold_30d > 0 ? Math.floor(p.depot / (p.sold_30d / 30)) : null })));
+  ), findEmptyDays()]);
+  return products.map((p) => ({ ...p, ...emptyDays(p), days_left: p.sold_30d > 0 ? Math.floor(p.depot / (p.sold_30d / 30)) : null }));
+}
+
+let stockBeingRead = null;
+
+/** Every product with its stock and recent sales. Those who ask at the same moment share one reading. */
+function findStock() {
+  stockBeingRead ??= readStock().finally(() => { stockBeingRead = null; });
+  return stockBeingRead;
 }
 
 // Two ways to date a sale: when the livraison was closed (as Bénéfices), or when the commercial declared it
@@ -157,7 +196,9 @@ async function findLivraison(reference) {
 /** What each commercial did in the period, on livraisons closed in it. */
 function findPerformance({ from, to }) {
   return query(
-    `SELECT u.id, u.full_name AS name, u.is_active, u.role, u.remuneration_type, u.salary_amount::float8 AS salary,
+    `SELECT u.id, u.full_name AS name, u.is_active, u.role, u.remuneration_type, u.salary_amount::float8 AS salary, u.vehicle_plate AS plate,
+            (u.created_at AT TIME ZONE 'Africa/Tunis')::date::text AS since,
+            (SELECT MAX(l.created_at) FROM livraisons l WHERE l.commercial_id = u.id AND l.status NOT IN ('ANNULE', 'EN_ATTENTE_COMMERCIAL')) AS last_tour_at,
             COALESCE(s.livraisons, 0)::int AS livraisons, COALESCE(s.sold, 0)::int AS sold, COALESCE(s.loaded, 0)::int AS loaded,
             COALESCE(s.revenue, 0)::float8 AS revenue, COALESCE(s.margin, 0)::float8 AS margin, s.days::float8 AS average_days, s.last_closed_at,
             (SELECT COUNT(*) FROM livraisons l WHERE l.commercial_id = u.id AND l.status = 'ANNULE' AND l.created_at::date BETWEEN $1 AND $2)::int AS cancelled,
@@ -169,7 +210,7 @@ function findPerformance({ from, to }) {
             (SELECT COALESCE(SUM(a.amount), 0) FROM livraison_avances a
              WHERE a.commercial_id = u.id AND a.status = 'ACCEPTE' AND a.created_at::date BETWEEN $1 AND $2)::float8 AS avances,
             (SELECT COALESCE(SUM(p.amount), 0) FROM prelevements p
-             WHERE p.commercial_id = u.id AND p.status = 'VALIDE' AND p.expense_date BETWEEN $1 AND $2)::float8 AS prelevements,
+             WHERE p.commercial_id = u.id AND p.status = 'VALIDE' AND COALESCE(p.reference, '') NOT LIKE 'SAL-%' AND p.expense_date BETWEEN $1 AND $2)::float8 AS costs,
             (SELECT COUNT(*) FROM client_visits v WHERE v.commercial_id = u.id AND NOT v.is_first
              AND (v.visited_at AT TIME ZONE 'Africa/Tunis')::date BETWEEN $1 AND $2)::int AS visits
      FROM users u
@@ -224,6 +265,17 @@ function findExpenseTotals({ from, to, group, status = 'VALIDE', search = null }
   );
 }
 
+/** What each category is made of: "Location voiture - 21 décembre 2026" counts as "Location voiture". */
+function findExpenseItems({ from, to, status = 'VALIDE', search = null }) {
+  return query(
+    `SELECT ${EXPENSE_GROUPS.categorie} AS category,
+            COALESCE(NULLIF(TRIM(regexp_replace(p.description, '\\s+-\\s+.*\\d{4}\\s*$', '')), ''), 'Sans description') AS label,
+            SUM(p.amount)::float8 AS amount, COUNT(*)::int AS count ${EXPENSES}
+     GROUP BY 1, 2 ORDER BY amount DESC`,
+    [from, to, status, search]
+  );
+}
+
 function findExpenses({ from, to, status = 'VALIDE', search = null }) {
   return query(
     `SELECT p.expense_date::text AS day, p.amount::float8 AS amount, ${EXPENSE_GROUPS.categorie} AS category, p.description,
@@ -235,10 +287,44 @@ function findExpenses({ from, to, status = 'VALIDE', search = null }) {
 
 function findFixedCharges() {
   return query(
-    `SELECT r.amount::float8 AS amount, r.description, r.frequency, c.name AS category
+    `SELECT r.amount::float8 AS amount, r.description, r.frequency, r.generation_days AS days, r.generation_day AS day,
+            r.generation_weekday AS weekday, r.generation_month AS month, c.name AS category
      FROM recurring_prelevements r JOIN prelevement_categories c ON c.id = r.category_id
      WHERE r.is_active ORDER BY r.amount DESC`
   );
+}
+
+/** Expenses of a period by origin: scheduled ones, generated salaries, and everything typed by hand. */
+async function findExpenseKinds({ from, to }) {
+  const [kinds] = await query(
+    `SELECT COALESCE(SUM(amount) FILTER (WHERE status = 'VALIDE' AND reference LIKE 'REC-%'), 0)::float8 AS scheduled,
+            COALESCE(SUM(amount) FILTER (WHERE status = 'VALIDE' AND reference LIKE 'SAL-%'), 0)::float8 AS salaries,
+            COALESCE(SUM(amount) FILTER (WHERE status = 'VALIDE' AND COALESCE(reference, '') !~ '^(REC|SAL)-'), 0)::float8 AS others,
+            COALESCE(SUM(amount) FILTER (WHERE status = 'EN_ATTENTE'), 0)::float8 AS pending
+     FROM prelevements WHERE expense_date BETWEEN $1 AND $2`,
+    [from, to]
+  );
+  return kinds;
+}
+
+/** Who will get a salary for that month and has none recorded yet. */
+function findUnrecordedSalaries({ from, to }) {
+  return query(
+    `SELECT u.full_name AS name, u.salary_amount::float8 AS salary, (u.created_at AT TIME ZONE 'Africa/Tunis')::date::text AS since
+     FROM users u
+     WHERE u.is_active AND NOT u.is_hidden AND u.remuneration_type = 'SALAIRE' AND u.salary_amount > 0
+       AND NOT EXISTS (SELECT 1 FROM prelevements p WHERE p.reference LIKE 'SAL-' || u.id || '-%' AND p.expense_date BETWEEN $1 AND $2)
+     ORDER BY u.salary_amount DESC, u.full_name`,
+    [from, to]
+  );
+}
+
+/** How far the data goes back, and how many stores are registered. */
+async function findBasics() {
+  const [basics] = await query(
+    `SELECT (SELECT MIN(created_at) FROM livraisons)::date::text AS first_day, (SELECT COUNT(*) FROM clients)::int AS stores`
+  );
+  return basics;
 }
 
 /** What only the Super Admin can move forward. */
@@ -293,5 +379,5 @@ function findEvents({ user_id, from, to, search = null }) {
 module.exports = {
   LATE_AFTER_DAYS, SALES_GROUPS, EXPENSE_GROUPS,
   findCommercials, findStock, findSales, findLivraisons, findLateLivraisons, findLivraison, findPerformance, findStockMovements,
-  findExpenseTotals, findExpenses, findFixedCharges, findPending, findClients, findUsers, findEvents,
+  findExpenseTotals, findExpenseItems, findExpenseKinds, findUnrecordedSalaries, findBasics, findExpenses, findFixedCharges, findPending, findClients, findUsers, findEvents,
 };

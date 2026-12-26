@@ -6,7 +6,7 @@ const readOnlyPool = new Pool({
   options: '-c default_transaction_read_only=on',
   max: 4,
   idleTimeoutMillis: 30_000,
-  connectionTimeoutMillis: 10_000,
+  connectionTimeoutMillis: 45_000, // also the time spent waiting for one of the four
   statement_timeout: 15_000,
   allowExitOnIdle: true,
 });

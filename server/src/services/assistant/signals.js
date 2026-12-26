@@ -116,6 +116,8 @@ async function pending() {
   }];
 }
 
+const plate = (c) => (c.plate || '').replace(/\W/g, '').toUpperCase();
+
 async function commercials() {
   const today = new Date();
   const signals = [];
@@ -127,6 +129,9 @@ async function commercials() {
   for (const c of recent.filter((r) => r.is_active && r.role === 'COMMERCIAL')) {
     const usual = (before.find((b) => b.id === c.id)?.revenue || 0) / 4; // 8 weeks, per 2 weeks
     if (usual < 500 || c.revenue > usual * 0.5) continue;
+    // Another one may have taken over the vehicle, and the stores with it: then nothing is lost
+    const ofVehicle = (list) => list.filter((r) => r.id === c.id || (plate(c) && plate(r) === plate(c))).reduce((sum, r) => sum + r.revenue, 0);
+    if (ofVehicle(recent) >= (ofVehicle(before) / 4) * 0.8) continue;
     signals.push({
       topic: 'SALES_DROP', subject: c.id, level: 'WARNING',
       title: `Les ventes de ${c.name} baissent`,
@@ -204,7 +209,7 @@ const WORK_UNTIL = 18;
 async function vehicles() {
   const today = new Date();
   const signals = [];
-  const [days, cars] = await Promise.all([findDays({ from: day(today, 13), to: day(today) }), vehicleModel.findAll()]);
+  const [days, cars, { stores }] = await Promise.all([findDays({ from: day(today, 13), to: day(today) }), vehicleModel.findAll(), queries.findBasics()]);
   const label = (v) => (v.driver_name ? `${v.name} (${v.driver_name})` : v.name);
   const yesterday = days.filter((d) => d.date >= day(today, 1));
 
@@ -233,20 +238,21 @@ async function vehicles() {
     });
   }
 
-  // Long stops in working hours, day after day, at a place that is no store, no depot and not where the car sleeps
+  // Long stops in working hours, day after day, at a place that is no store, no depot and not where the car sleeps.
+  // Until stores are registered, any of them may be a customer: nothing to say.
   const working = days.map((d) => ({
     ...d,
     day: { ...d.day, stops: d.day.stops.filter((s) => isOvernight(s) || (hourOf(s.from) >= WORK_FROM && hourOf(s.from) < WORK_UNTIL)) },
   }));
   const [place] = findUsualStops(working, 45).filter((p) => p.days >= 5 && !p.overnight && !p.shared && !p.store);
-  if (place) {
+  if (place && stores) {
     const endroit = (await namePlaces([place]))(place);
     signals.push({
       topic: 'VEHICLE_SAME_PLACE', subject: `${place.vehicle.id}:${place.latitude.toFixed(2)},${place.longitude.toFixed(2)}`, level: 'INSIGHT',
-      title: `${label(place.vehicle)} s'arrête souvent au même endroit`,
+      title: `${place.vehicle.name} s'arrête souvent au même endroit`,
       message: `${place.days} jours sur 14, environ ${duration(place.total_ms / place.stops.length)} à chaque fois, hors magasins enregistrés.`,
       question: `Où ${place.vehicle.name} s'arrête-t-il souvent et longtemps, et à quelles heures ?`, link_url: '/vehicules',
-      facts: { vehicule: label(place.vehicle), endroit, jours: place.days, duree_moyenne: duration(place.total_ms / place.stops.length), exemples: place.stops.slice(-3).map((s) => moment(s.from)) },
+      facts: { vehicule: place.vehicle.name, conducteur_actuel: place.vehicle.driver_name, endroit, jours: place.days, duree_moyenne: duration(place.total_ms / place.stops.length), exemples: place.stops.slice(-3).map((s) => moment(s.from)) },
     });
   }
 

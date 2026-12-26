@@ -2,6 +2,7 @@ const benefitModel = require('../../models/benefit');
 const { loadVehicles } = require('../vehicleReport');
 const queries = require('./queries');
 const { recentSignals } = require('./signals');
+const { projectMonth } = require('./projection');
 const { findDays, findUsualStops, namePlaces } = require('./vehicles');
 const { day, moment, time, duration, money, percent, placeName } = require('./format');
 
@@ -37,6 +38,32 @@ function readPeriod(args, { days = 30, max = null } = {}) {
   if (max && (Date.parse(to) - Date.parse(from)) / DAY_MS >= max) throw mistake(`Période trop longue : ${max} jours au maximum.`);
   return { from, to };
 }
+
+/** What to compare with: the same dates of the month before when it starts on the 1st, else as many days just before. */
+function previousPeriod({ from, to }) {
+  const start = new Date(`${from}T12:00:00Z`);
+  const before = day(start, 1);
+  if (from.endsWith('-01') && from.slice(0, 7) === to.slice(0, 7)) {
+    const isWholeMonth = day(new Date(`${to}T12:00:00Z`), -1).endsWith('-01');
+    const sameDate = `${before.slice(0, 8)}${to.slice(8)}`;
+    return { from: `${before.slice(0, 8)}01`, to: isWholeMonth || sameDate > before ? before : sameDate };
+  }
+  return { from: day(start, Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS) + 1), to: before };
+}
+
+/** What a commercial leaves once paid, over the days they were there. Unknown for someone who left. */
+function afterPay(c, { from, to }) {
+  if (!c.is_active || c.role !== 'COMMERCIAL') return undefined;
+  const start = c.since > from ? c.since : from;
+  const days = Math.max(0, Math.round((Date.parse(to) - Date.parse(start)) / DAY_MS) + 1);
+  const pay = c.remuneration_type === 'SALAIRE' ? (c.salary * 12 * days) / 365 : c.revenue * 0.1;
+  return Math.round(c.margin - pay - c.costs);
+}
+
+const COVER_DAYS = 15;
+
+/** Enough for 15 days at the pace of the last 30, once what is left is sold. */
+const toOrder = (p) => Math.max(0, Math.ceil((p.sold_30d / 30) * COVER_DAYS) - p.depot - p.on_the_road);
 
 const simplified = (text) => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 
@@ -93,14 +120,13 @@ const GROUP_LABELS = {
 const TOOLS = [
   {
     name: 'bilan',
-    description: 'Chiffre d\'affaires, bénéfice brut et net, commissions, prélèvements, écarts et achats de stock d\'une période, comparés à la période précédente de même durée. Mêmes chiffres que la page Bénéfices. Donne aussi la valeur du stock aujourd\'hui.',
+    description: 'Chiffre d\'affaires, bénéfice brut et net, commissions, prélèvements, écarts et achats de stock d\'une période, comparés à la période d\'avant (mêmes dates du mois précédent si la période commence le 1er). Mêmes chiffres que la page Bénéfices. Donne aussi la valeur du stock aujourd\'hui.',
     parameters: PERIOD,
     label: (args) => label('Bilan', args),
     async run(args) {
       const { from, to } = readPeriod(args);
-      const length = Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS) + 1;
-      const start = new Date(`${from}T12:00:00Z`);
-      const previous = { date_from: day(start, length), date_to: day(start, 1) };
+      const previousDates = previousPeriod({ from, to });
+      const previous = { date_from: previousDates.from, date_to: previousDates.to };
       const [now, before, stock] = await Promise.all([
         benefitModel.getGlobalBenefits({ date_from: from, date_to: to }), benefitModel.getGlobalBenefits(previous), benefitModel.getStockValuation(),
       ]);
@@ -108,9 +134,16 @@ const TOOLS = [
         periode: { du: from, au: to, ...describeResult(now) },
         periode_precedente: { du: previous.date_from, au: previous.date_to, ...describeResult(before) },
         stock_aujourdhui_au_prix_de_vente: { depot: money(stock.depot_ca), en_tournee: money(stock.charge_ca) },
-        definition: 'benefice_net = benefice_brut - commissions - prelevements - ecarts. Seules les livraisons clôturées comptent, à leur date de clôture.',
+        definition: 'benefice_net = benefice_brut - commissions - prelevements - ecarts. Seules les livraisons clôturées comptent, à leur date de clôture. Les salaires d\'un mois sont datés de son dernier jour et enregistrés début du mois suivant : une période sans fin de mois paraît plus rentable qu\'elle ne l\'est.',
       };
     },
+  },
+  {
+    name: 'fin_de_mois',
+    description: 'Où va le mois en cours : bénéfice net estimé au dernier jour, charges programmées et salaires pas encore enregistrés. À utiliser pour « combien vais-je gagner ce mois-ci ? ».',
+    parameters: {},
+    label: () => 'Estimation de fin de mois',
+    run: () => projectMonth(),
   },
   {
     name: 'ventes',
@@ -141,20 +174,21 @@ const TOOLS = [
   },
   {
     name: 'stock',
-    description: 'Produits du catalogue : prix d\'achat et de vente, quantité au dépôt, encore en tournée, vendue sur 30 jours, jours de stock restants, dernière vente.',
+    description: 'Produits du catalogue : prix d\'achat et de vente, quantité au dépôt, encore en tournée, vendue sur 30 jours, jours de stock restants, dernière vente, quantité à commander pour 15 jours et son coût d\'achat, et combien de soirs sur 30 le dépôt était vide.',
     parameters: {
-      filtre: choice(['tous', 'rupture', 'faible', 'dormant'], 'rupture : rien au dépôt ; faible : 14 jours de stock ou moins ; dormant : aucune vente depuis 45 jours'),
+      filtre: choice(['tous', 'rupture', 'faible', 'dormant', 'a_commander'], 'a_commander : ce qu\'il faut racheter pour tenir 15 jours, à utiliser pour toute question de commande ; rupture : rien au dépôt ; faible : 14 jours de stock ou moins ; dormant : aucune vente depuis 45 jours'),
       recherche: { type: 'string', description: 'Nom, référence ou catégorie' },
       tri: choice(['ventes', 'jours_restants', 'valeur', 'marge'], 'Par défaut ventes'),
       limite: { type: 'integer', description: 'Nombre de lignes' },
     },
-    label: (args) => (({ rupture: 'Produits en rupture', faible: 'Stock faible', dormant: 'Stock qui dort' })[args.filtre] || 'Stock et catalogue'),
+    label: (args) => (({ rupture: 'Produits en rupture', faible: 'Stock faible', dormant: 'Stock qui dort', a_commander: 'Produits à commander' })[args.filtre] || 'Stock et catalogue'),
     async run(args) {
       const asleep = Date.now() - 45 * DAY_MS;
       const keep = {
         rupture: (p) => p.depot === 0,
         faible: (p) => p.depot > 0 && p.days_left !== null && p.days_left <= 14,
         dormant: (p) => p.depot > 0 && new Date(p.last_sale_at || p.created_at) < asleep,
+        a_commander: (p) => p.sold_30d >= 10 && toOrder(p) > 0,
       }[args.filtre] || (() => true);
       const margin = (p) => percent(p.selling_price - p.purchase_price, p.selling_price) || 0;
       const order = {
@@ -168,13 +202,17 @@ const TOOLS = [
         .filter((p) => keep(p) && (!search || simplified(`${p.id} ${p.name} ${p.category}`).includes(search))).sort(order);
       return {
         a_savoir: args.filtre === 'rupture'
-          ? 'vendues_30_jours : ventes déjà faites, avant la rupture. Ce n\'est pas une perte passée, mais ce qui ne se vendra plus si le dépôt reste vide.' : undefined,
+          ? 'vendues_30_jours : ventes déjà faites, avant la rupture. Ce n\'est pas une perte passée, mais ce qui ne se vendra plus si le dépôt reste vide.'
+          : args.filtre === 'a_commander' ? 'Quantités pour 15 jours, au rythme des 30 derniers jours, après déduction du dépôt et de ce qui est en tournée. C\'est un minimum pour les produits qui ont manqué plusieurs soirs : ils se seraient vendus davantage.' : undefined,
+        commande_totale: args.filtre === 'a_commander' ? { unites: found.reduce((s, p) => s + toOrder(p), 0), cout_achat: money(found.reduce((s, p) => s + toOrder(p) * p.purchase_price, 0)) } : undefined,
         valeur_au_depot: {
           prix_achat: money(found.reduce((s, p) => s + p.depot * p.purchase_price, 0)), prix_vente: money(found.reduce((s, p) => s + p.depot * p.selling_price, 0)),
         },
         ...rows(found.map((p) => ({
           produit: p.name, reference: p.id, categorie: p.category, prix_achat: p.purchase_price, prix_vente: p.selling_price, marge_pct: margin(p),
           au_depot: p.depot, en_tournee: p.on_the_road, vendues_30_jours: p.sold_30d, jours_restants: p.days_left, derniere_vente: moment(p.last_sale_at),
+          soirs_sans_stock_sur_30: p.empty_days, vide_depuis: p.empty_since || undefined,
+          a_commander: toOrder(p) || undefined, cout_de_la_commande: toOrder(p) ? money(toOrder(p) * p.purchase_price) : undefined,
         })), args.limite),
       };
     },
@@ -240,7 +278,7 @@ const TOOLS = [
   },
   {
     name: 'commerciaux',
-    description: 'Résultats de chaque commercial sur une période : chiffre d\'affaires, bénéfice brut, part du chargement vendue (le reste revient au dépôt), durée des livraisons, annulations, écarts, avances, prélèvements, visites de magasins, rémunération.',
+    description: 'Résultats de chaque commercial sur une période : chiffre d\'affaires, bénéfice brut, part du chargement vendue (le reste revient au dépôt), durée des livraisons, annulations, écarts, avances, visites de magasins, rémunération, frais payés par l\'entreprise pour ses tournées (gazoil, réparations : jamais à rembourser), ce qu\'il laisse une fois payé, date d\'arrivée, dernière tournée, plaque du véhicule (la même plaque chez deux personnes : l\'une a pu remplacer l\'autre).',
     parameters: { ...PERIOD, commercial: COMMERCIAL },
     label: (args) => label(args.commercial ? `Résultats de ${args.commercial}` : 'Résultats des commerciaux', args),
     async run(args) {
@@ -250,11 +288,11 @@ const TOOLS = [
       return {
         du: period.from, au: period.to,
         ...rows(list.map((c) => ({
-          commercial: c.name, compte: c.is_active ? 'actif' : 'désactivé', livraisons_cloturees: c.livraisons, chiffre_affaires: money(c.revenue), benefice_brut: money(c.margin),
+          commercial: c.name, compte: c.is_active ? 'actif' : 'désactivé', compte_cree_le: c.since, derniere_tournee_le: moment(c.last_tour_at), plaque_du_vehicule: c.plate || undefined, livraisons_cloturees: c.livraisons, chiffre_affaires: money(c.revenue), benefice_brut: money(c.margin),
           vendues: c.sold, taux_vendu_pct: percent(c.sold, c.loaded), ca_par_livraison: c.livraisons ? money(c.revenue / c.livraisons) : null,
           duree_moyenne_jours: c.average_days === null ? null : Math.round(c.average_days * 10) / 10, derniere_cloture: moment(c.last_closed_at),
           livraisons_ouvertes: c.open_now, annulees: c.cancelled, ecarts: money(c.ecarts), ecarts_non_payes: money(c.ecarts_unpaid), avances: money(c.avances),
-          prelevements: money(c.prelevements), visites_scannees: c.visits,
+          frais_de_tournee: money(c.costs), reste_apres_salaire_et_frais: afterPay(c, period), visites_scannees: c.visits,
           remuneration: c.remuneration_type === 'SALAIRE' ? `salaire ${money(c.salary)} DT` : 'commission 10 %',
         }))),
       };
@@ -262,19 +300,34 @@ const TOOLS = [
   },
   {
     name: 'prelevements',
-    description: 'Dépenses de l\'entreprise (prélèvements) d\'une période, par catégorie, par mois, par commercial ou en liste. par "charges_fixes" : les dépenses programmées.',
+    description: 'Dépenses de l\'entreprise (prélèvements) d\'une période, par catégorie, par mois, par commercial ou en liste. par "categorie" donne aussi de quoi chaque catégorie est faite ; "charges_fixes" : les dépenses programmées et ce qu\'elles coûtent par mois.',
     parameters: { ...PERIOD, par: choice(['categorie', 'mois', 'commercial', 'liste', 'charges_fixes'], 'Regroupement'), statut: choice(['VALIDE', 'EN_ATTENTE', 'REJETE'], 'Par défaut VALIDE'), recherche: { type: 'string', description: 'Dans la catégorie ou la description' }, limite: { type: 'integer', description: 'Nombre de lignes' } },
     required: ['par'],
     label: (args) => (args.par === 'charges_fixes' ? 'Charges fixes' : label('Prélèvements', args)),
     async run(args) {
       if (args.par === 'charges_fixes') {
         const cycle = { WEEKLY: 'chaque semaine', MONTHLY: 'chaque mois', QUARTERLY: 'chaque trimestre', YEARLY: 'chaque année' };
-        return rows((await queries.findFixedCharges()).map((c) => ({ categorie: c.category, description: c.description, montant: c.amount, rythme: cycle[c.frequency] })));
+        const timesAMonth = { WEEKLY: 52 / 12, MONTHLY: 1, QUARTERLY: 1 / 3, YEARLY: 1 / 12 };
+        return rows((await queries.findFixedCharges()).map((c) => {
+          const severalDays = c.frequency === 'MONTHLY' && c.days?.length > 1;
+          return {
+            categorie: c.category, description: c.description, montant: c.amount,
+            rythme: severalDays ? `${c.days.length} fois par mois : les ${c.days.join(', ')}` : cycle[c.frequency],
+            total_par_mois: money(c.amount * (severalDays ? c.days.length : timesAMonth[c.frequency])),
+          };
+        }));
       }
       const filters = { ...readPeriod(args), status: args.statut || 'VALIDE', search: args.recherche };
       const list = args.par === 'liste'
         ? (await queries.findExpenses(filters)).map((e) => ({ jour: e.day, montant: e.amount, categorie: e.category, description: e.description, pour: e.commercial }))
         : (await queries.findExpenseTotals({ ...filters, group: args.par })).map((e) => ({ [args.par]: e.label, montant: money(e.amount), operations: e.count }));
+      if (args.par === 'categorie') {
+        const items = await queries.findExpenseItems(filters);
+        for (const category of list) {
+          category.principales = items.filter((i) => i.category === category.categorie).slice(0, 4)
+            .map((i) => ({ libelle: i.label, montant: money(i.amount), operations: i.count }));
+        }
+      }
       return { du: filters.from, au: filters.to, total: money(list.reduce((s, e) => s + e.montant, 0)), ...rows(list, args.limite) };
     },
   },
@@ -307,7 +360,7 @@ const TOOLS = [
   },
   {
     name: 'vehicules_en_direct',
-    description: 'Où sont les véhicules en ce moment : en route ou à l\'arrêt, depuis quand, à quel endroit, conducteur, dernier contact du GPS.',
+    description: 'Où sont les véhicules en ce moment : en route ou à l\'arrêt, depuis quand, à quel endroit, conducteur actuel, dernier contact du GPS.',
     parameters: {},
     label: () => 'Position des véhicules',
     async run() {
@@ -319,7 +372,7 @@ const TOOLS = [
   },
   {
     name: 'trajets_vehicules',
-    description: `Journées des véhicules d'après le GPS : kilomètres, temps de conduite et d'arrêt, moteur allumé à l'arrêt, vitesse maximale, premier départ, excès de vitesse. Pour un seul jour, donne aussi la liste des arrêts. ${MAX_VEHICLE_DAYS} jours au maximum, historique depuis début décembre 2026.`,
+    description: `Journées des véhicules d'après le GPS : kilomètres, temps de conduite et d'arrêt, moteur allumé à l'arrêt, vitesse maximale, premier départ, excès de vitesse. Pour un seul jour, donne aussi la liste des arrêts. Le conducteur est celui d'aujourd'hui, pas forcément celui de ce jour-là. ${MAX_VEHICLE_DAYS} jours au maximum, historique depuis début décembre 2026.`,
     parameters: { ...PERIOD, du: date('Premier jour ; par défaut il y a 7 jours'), vehicule: { type: 'string', description: 'Nom du véhicule ou du conducteur' } },
     label: (args) => label(args.vehicule ? `Trajets de ${args.vehicule}` : 'Trajets des véhicules', args, { days: 7 }),
     async run(args) {
@@ -345,16 +398,17 @@ const TOOLS = [
   },
   {
     name: 'arrets_frequents',
-    description: 'Les endroits où un véhicule s\'arrête souvent et longtemps : nombre de jours, durée, heures habituelles, nom du lieu. Signale le stationnement de nuit, les endroits communs à plusieurs véhicules (souvent le dépôt) et les magasins enregistrés.',
+    description: 'Les endroits où un véhicule s\'arrête souvent et longtemps : nombre de jours, durée, heures habituelles, nom du lieu. Signale le stationnement de nuit, les endroits communs à plusieurs véhicules (souvent le dépôt) et les magasins enregistrés. Le conducteur est celui d\'aujourd\'hui, pas forcément celui de l\'époque.',
     parameters: { ...PERIOD, du: date('Premier jour ; par défaut il y a 14 jours'), vehicule: { type: 'string', description: 'Nom du véhicule ou du conducteur' }, minutes_minimum: { type: 'integer', description: 'Durée minimale d\'un arrêt ; par défaut 30' } },
     label: (args) => label('Arrêts répétés des véhicules', args, { days: 14 }),
     async run(args) {
       const period = readPeriod(args, { days: 14, max: MAX_VEHICLE_DAYS });
       const days = await findDays({ ...period, vehicle_id: await vehicleId(args.vehicule) });
       const places = findUsualStops(days, args.minutes_minimum || 30).filter((p) => p.days >= 2).slice(0, 20);
-      const nameOf = await namePlaces(places.slice(0, NAMED_PLACES));
+      const [nameOf, { stores }] = await Promise.all([namePlaces(places.slice(0, NAMED_PLACES)), queries.findBasics()]);
       return {
         du: period.from, au: period.to,
+        a_savoir: stores ? undefined : 'Aucun magasin n\'est encore enregistré dans l\'application : un arrêt long peut très bien être un client.',
         ...rows(places.map((p) => ({
           vehicule: p.vehicle.name, conducteur: p.vehicle.driver_name || undefined, endroit: nameOf(p), jours: p.days, arrets: p.stops.length,
           duree_moyenne: duration(p.total_ms / p.stops.length), duree_totale: duration(p.total_ms),

@@ -2,7 +2,8 @@ import { memo, useState } from 'react';
 import useSmoothText from '../../lib/useSmoothText';
 import { plainAnswer, splitAnswer } from '../../lib/answerParts';
 import Answer from './Answer';
-import { AssistantMark, IconCheck, IconChevron, IconCopy, IconEdit, IconRetry, IconWarning } from './icons';
+import Steps from './Steps';
+import { AssistantMark, IconCheck, IconCopy, IconEdit, IconRetry, IconWarning } from './icons';
 
 function CopyButton({ text, label }) {
   const [copied, setCopied] = useState(false);
@@ -17,42 +18,6 @@ function CopyButton({ text, label }) {
     <button type="button" className="turn-action" onClick={copy} aria-label={copied ? 'Copié' : label} title={copied ? 'Copié' : label}>
       {copied ? <IconCheck /> : <IconCopy />}
     </button>
-  );
-}
-
-const seconds = (from, to) => Math.max(1, Math.round((new Date(to) - new Date(from)) / 1000));
-
-/** What was read to answer: the current reading while it works, then a line to unfold. */
-function Steps({ turn, hasAnswer }) {
-  const [isOpen, setIsOpen] = useState(false);
-  const { steps, status } = turn;
-  const isWorking = status === 'RUNNING' && !hasAnswer;
-
-  if (isWorking) {
-    const current = steps.filter((s) => s.state === 'RUNNING').at(-1);
-    return (
-      <div className="turn-working" role="status">
-        <span className="shimmer">{current ? current.label : steps.length ? 'Analyse des résultats' : 'Réflexion'}…</span>
-        {steps.length > 1 && <small>{steps.filter((s) => s.state !== 'RUNNING').length} / {steps.length}</small>}
-      </div>
-    );
-  }
-  if (!steps.length) return null;
-  return (
-    <div className="turn-steps">
-      <button type="button" aria-expanded={isOpen} onClick={() => setIsOpen(!isOpen)}>
-        <IconChevron />
-        {steps.length === 1 ? '1 lecture des données' : `${steps.length} lectures des données`}
-        {turn.finished_at && ` · ${seconds(turn.created_at, turn.finished_at)} s`}
-      </button>
-      {isOpen && (
-        <ul>
-          {steps.map((s) => (
-            <li key={s.id} className={s.state === 'FAILED' ? 'is-failed' : undefined}>{s.state === 'FAILED' ? <IconWarning /> : <IconCheck />}{s.label}</li>
-          ))}
-        </ul>
-      )}
-    </div>
   );
 }
 

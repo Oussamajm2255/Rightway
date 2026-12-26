@@ -55,6 +55,28 @@ async function name(run) {
   }
 }
 
+/** What the model thinks is kept among the steps, in the order things happened. */
+function addThought(run, text, { isNew }) {
+  const { steps } = run.turn;
+  if (isNew) {
+    endThought(run);
+    steps.push({ id: `thought-${steps.length}`, kind: 'THOUGHT', text: '', state: 'RUNNING', started_at: Date.now() });
+    send(run, { type: 'steps', steps });
+  }
+  const thought = steps.at(-1);
+  thought.text += text;
+  send(run, { type: 'thought', id: thought.id, text });
+}
+
+/** It stopped thinking: to read something, to answer, or because it was told to. */
+function endThought(run) {
+  const thought = run.turn.steps.at(-1);
+  if (thought?.kind !== 'THOUGHT' || thought.state !== 'RUNNING') return;
+  thought.state = 'DONE';
+  thought.ms = Date.now() - thought.started_at;
+  send(run, { type: 'steps', steps: run.turn.steps });
+}
+
 async function write(run, { deep }) {
   const { turn } = run;
   const fresh = [{ role: 'user', content: turn.question }];
@@ -68,9 +90,11 @@ async function write(run, { deep }) {
     const { answer, stopped } = await agent.run({
       system: prompt.chat(language), messages, purpose: 'CHAT', effort: deep ? 'high' : 'none',
       context: { user_id: run.user_id }, signal: run.controller.signal,
-      onText: (text) => { turn.answer += text; send(run, { type: 'text', text }); },
+      onThought: (text, options) => addThought(run, text, options),
+      onText: (text) => { endThought(run); turn.answer += text; send(run, { type: 'text', text }); },
       onRestart: () => { turn.answer = ''; send(run, { type: 'restart' }); },
       onSteps: (steps) => {
+        endThought(run);
         for (const step of steps) {
           const known = turn.steps.find((s) => s.id === step.id);
           if (known) Object.assign(known, step);
@@ -89,6 +113,7 @@ async function write(run, { deep }) {
     // Later questions need a complete exchange, even when this one failed
     fresh.push({ role: 'assistant', content: turn.answer || '(réponse interrompue par une erreur)', reasoning_content: '' });
   }
+  endThought(run);
   turn.finished_at = new Date();
   turn.steps.forEach((s) => { if (s.state === 'RUNNING') s.state = 'FAILED'; });
   try {

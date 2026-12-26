@@ -1,6 +1,7 @@
+const queries = require('./queries');
 const tools = require('./tools');
 const { recentSignals } = require('./signals');
-const { day, moment } = require('./format');
+const { day, moment, TIME_ZONE } = require('./format');
 
 // The figures of the moment, sent along with each question so that the usual ones are answered at once.
 const FRESH_MS = 60_000;
@@ -10,22 +11,27 @@ const names = (list, count) => list.slice(0, count).map((p) => p.produit);
 
 async function build() {
   const today = day();
-  const [month, recent, declared, closed, team, open, late, out, low, asleep, pending, vehicles] = await Promise.all([
-    tools.read('bilan', { du: `${today.slice(0, 8)}01` }), tools.read('bilan'), tools.read('ventes', { par: 'commercial', base: 'declaration', du: today }),
-    tools.read('ventes', { par: 'total', du: today }), tools.read('commerciaux'), tools.read('livraisons'), tools.read('livraisons', { en_retard: true }),
+  const [month, recent, expenses, declared, closed, team, teamBefore, open, late, out, low, asleep, pending, vehicles, monthEnd, basics] = await Promise.all([
+    tools.read('bilan', { du: `${today.slice(0, 8)}01` }), tools.read('bilan'), tools.read('prelevements', { par: 'categorie' }), tools.read('ventes', { par: 'commercial', base: 'declaration', du: today }),
+    tools.read('ventes', { par: 'total', du: today }), tools.read('commerciaux'),
+    tools.read('commerciaux', { du: day(new Date(), 59), au: day(new Date(), 30) }), tools.read('livraisons'), tools.read('livraisons', { en_retard: true }),
     tools.read('stock', { filtre: 'rupture' }), tools.read('stock', { filtre: 'faible', tri: 'jours_restants' }), tools.read('stock', { filtre: 'dormant', tri: 'valeur' }),
-    tools.read('a_traiter'), tools.read('vehicules_en_direct'),
+    tools.read('a_traiter'), tools.read('vehicules_en_direct'), tools.read('fin_de_mois'), queries.findBasics(),
   ]);
+  const revenueBefore = new Map(teamBefore.liste.map((c) => [c.commercial, c.chiffre_affaires]));
+  const everyone = [...team.liste, ...teamBefore.liste.filter((c) => !team.liste.some((t) => t.commercial === c.commercial)).map((c) => ({ ...c, chiffre_affaires: 0, livraisons_cloturees: 0, taux_vendu_pct: null }))];
   return {
-    releve_le: moment(new Date()),
-    mois_en_cours: month.periode, meme_duree_avant: month.periode_precedente,
-    derniers_30_jours: recent.periode, les_30_jours_d_avant: recent.periode_precedente, stock_au_prix_de_vente: month.stock_aujourdhui_au_prix_de_vente,
+    maintenant: new Date().toLocaleString('fr-FR', { timeZone: TIME_ZONE, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
+    premieres_donnees_le: basics.first_day, magasins_enregistres: basics.stores,
+    mois_en_cours: month.periode, memes_dates_le_mois_d_avant: month.periode_precedente, fin_de_mois: monthEnd,
+    derniers_30_jours: recent.periode, les_30_jours_d_avant: recent.periode_precedente,
+    depenses_30_jours: expenses.liste.slice(0, 6), stock_au_prix_de_vente: month.stock_aujourdhui_au_prix_de_vente,
     aujourdhui: {
       ventes_declarees: declared.total, par_commercial: declared.liste.map((c) => ({ nom: c.commercial, vendues: c.vendues, ca: c.chiffre_affaires })),
       ca_cloture: closed.total.chiffre_affaires,
     },
-    commerciaux_30_jours: team.liste.map((c) => ({
-      nom: c.commercial, compte: c.compte === 'actif' ? undefined : c.compte, ca: c.chiffre_affaires, livraisons: c.livraisons_cloturees, taux_vendu_pct: c.taux_vendu_pct, ouvertes: c.livraisons_ouvertes, ecarts_non_payes: c.ecarts_non_payes || undefined,
+    commerciaux_30_jours: everyone.map((c) => ({
+      nom: c.commercial, compte: c.compte === 'actif' ? undefined : c.compte, arrive_le: c.compte_cree_le, derniere_tournee_le: c.derniere_tournee_le?.slice(0, 10), plaque: c.plaque_du_vehicule, ca: c.chiffre_affaires, ca_30_jours_d_avant: revenueBefore.get(c.commercial) || 0, livraisons: c.livraisons_cloturees, taux_vendu_pct: c.taux_vendu_pct, reste_apres_salaire_et_frais: c.reste_apres_salaire_et_frais, ouvertes: c.livraisons_ouvertes, ecarts_non_payes: c.ecarts_non_payes || undefined,
     })),
     livraisons_ouvertes: open.par_statut,
     livraisons_qui_trainent: late.liste.slice(0, 8).map((l) => ({ ref: l.reference, lien: l.lien, commercial: l.commercial, statut: l.statut, jours: l.jours_dans_ce_statut, marchandise: l.marchandise })),

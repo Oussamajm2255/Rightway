@@ -27,14 +27,14 @@ async function checkBudget() {
  * `effort`: 'none' answers at once; 'low' and 'high' let the model think first.
  * Returns { answer, stopped }.
  */
-async function run({ system, messages, purpose, effort, maxRounds = MAX_ROUNDS, context, signal, onText, onRestart, onSteps }) {
+async function run({ system, messages, purpose, effort, maxRounds = MAX_ROUNDS, context, signal, onText, onThought, onRestart, onSteps }) {
   for (let round = 0; ; round++) {
     await checkBudget();
     const sent = [{ role: 'system', content: system }, ...messages];
     const { message, usage, finish } = await deepseek.complete({
       messages: sent, tools: tools.definitions, tool_choice: round < maxRounds ? 'auto' : 'none',
       ...(effort === 'none' ? { thinking: { type: 'disabled' }, max_tokens: 8_000 } : { thinking: { type: 'enabled' }, reasoning_effort: effort, max_tokens: 32_000 }),
-    }, { signal, onText });
+    }, { signal, onText, onThought });
     const used = usage || estimateUsage(sent, message);
     await assistantModel.addUsage({ purpose, input: used.prompt_tokens, output: used.completion_tokens, cost: deepseek.costOf(used) });
 

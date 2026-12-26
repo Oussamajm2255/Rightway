@@ -61,7 +61,7 @@ function addToolCall(calls, part) {
   if (part.function?.arguments) call.function.arguments += part.function.arguments;
 }
 
-async function request(body, { signal, onText }) {
+async function request(body, { signal, onText, onThought }) {
   const silence = new AbortController();
   let timer;
   const stillAlive = () => { clearTimeout(timer); timer = setTimeout(() => silence.abort(), SILENCE_MS); };
@@ -91,7 +91,10 @@ async function request(body, { signal, onText }) {
       const [choice] = chunk.choices || [];
       if (!choice) continue;
       const { delta = {} } = choice;
-      if (delta.reasoning_content) message.reasoning_content += delta.reasoning_content;
+      if (delta.reasoning_content) {
+        onThought?.(delta.reasoning_content, { isNew: !message.reasoning_content });
+        message.reasoning_content += delta.reasoning_content;
+      }
       if (delta.content) { message.content += delta.content; onText?.(delta.content); }
       (delta.tool_calls || []).forEach((part) => addToolCall(calls, part));
       if (choice.finish_reason) finish = choice.finish_reason;
@@ -124,10 +127,10 @@ const wait = (ms, signal) => new Promise((resolve) => {
  * One answer of the model: { message, usage, finish }. `finish` is 'stopped' when `signal` ended it.
  * Tried again when DeepSeek is overloaded, as long as nothing was shown yet.
  */
-async function complete(body, { signal, onText }) {
+async function complete(body, { signal, onText, onThought }) {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await request(body, { signal, onText });
+      return await request(body, { signal, onText, onThought });
     } catch (err) {
       if (!err.retry || attempt >= RETRY_MS.length) throw err;
       await wait(RETRY_MS[attempt], signal);
