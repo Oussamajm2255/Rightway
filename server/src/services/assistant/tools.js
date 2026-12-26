@@ -391,7 +391,7 @@ const TOOLS = [
         sum.conduite_ms += totals.driving_ms;
         byVehicle.set(vehicle.id, sum);
       }
-      const total_par_vehicule = single ? undefined : [...byVehicle.values()].map(({ metres, conduite_ms, ...v }) => ({ ...v, km: Math.round(metres / 1000), conduite: duration(conduite_ms) }));
+      const total_par_vehicule = single ? undefined : [...byVehicle.values()].map(({ metres, conduite_ms, ...v }) => ({ ...v, km: Math.round(metres / 1000), heures_de_conduite: Math.round(conduite_ms / 3_600_000) }));
       const list = rows(days.map(({ date: on, vehicle, day: report }) => {
         const { totals, stops, speeding, silences, left_at } = report;
         return {
