@@ -16,7 +16,7 @@ const LEVEL_NAMES = { URGENT: 'Urgent', WARNING: 'À regarder', INSIGHT: 'Le sav
 function isBusy() {
   return document.hidden
     || Boolean(document.activeElement?.closest('input, textarea, select, [contenteditable="true"]'))
-    || Boolean(document.querySelector('.modal-overlay, .prel-modal-overlay, .prel-cat-modal-overlay, .prel-add-backdrop, .session-expiry-overlay, .notif-dropdown, .notif-banner, .sidebar.open'));
+    || Boolean(document.querySelector('.modal-overlay, .prel-modal-overlay, .prel-cat-modal-overlay, .prel-add-backdrop, .session-expiry-overlay, .notif-dropdown, .notif-banner, .mobile-menu'));
 }
 
 /**

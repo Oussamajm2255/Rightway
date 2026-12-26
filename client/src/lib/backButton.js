@@ -6,7 +6,7 @@ import { App } from '@capacitor/app';
 const LAYERS = [
   '.modal-overlay, .prel-modal-overlay, .prel-cat-modal-overlay, .prel-add-backdrop, .session-expiry-overlay',
   '.notif-sheet-backdrop, .notif-backdrop',
-  '.sidebar-overlay',
+  '.mobile-menu:not(.is-closing) .mobile-menu-backdrop',
   '.assistant-list-backdrop',
 ];
 

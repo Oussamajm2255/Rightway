@@ -5,6 +5,7 @@ import { apiGet, apiPut } from '../lib/api';
 import useLocationTracker from '../lib/useLocationTracker';
 import NotificationBanner from './NotificationBanner';
 import PullToRefresh from './PullToRefresh';
+import MobileMenu from './MobileMenu';
 import FlashMessage from './assistant/FlashMessage';
 import { AssistantMark } from './assistant/icons';
 import './AppLayout.css';
@@ -217,11 +218,6 @@ function AppLayout({ children }) {
   const dragRef = useRef({ startY: 0, dragging: false });
   const [sheetClosing, setSheetClosing] = useState(false);
 
-  /* ── Sidebar drawer drag-to-close ── */
-  const sidebarRef = useRef(null);
-  const sidebarDragRef = useRef({ startX: 0, dragging: false });
-  const [sidebarClosing, setSidebarClosing] = useState(false);
-
   // Latest notifications, read and unread. Older ones the user already loaded
   // stay in the list, so a refresh never makes anything disappear.
   const notificationsRef = useRef(notifications);
@@ -354,64 +350,6 @@ function AppLayout({ children }) {
     }, 300);
     return () => clearTimeout(timer);
   }, [sheetClosing]);
-
-  /* ── Sidebar drag-to-close (mobile) ── */
-  useEffect(() => {
-    if (!mobileMenuOpen) return;
-    const sidebar = sidebarRef.current;
-    if (!sidebar) return;
-
-    const onTouchStart = (e) => {
-      sidebarDragRef.current = { startX: e.touches[0].clientX, dragging: true };
-      sidebar.style.transition = 'none';
-    };
-
-    const onTouchMove = (e) => {
-      if (!sidebarDragRef.current.dragging) return;
-      const delta = e.touches[0].clientX - sidebarDragRef.current.startX;
-      if (delta > 0) return; // only drag left to close
-      const absDelta = Math.abs(delta);
-      const damped = absDelta > 80 ? 80 + (absDelta - 80) * 0.3 : absDelta;
-      sidebar.style.transform = `translateX(-${damped}px)`;
-    };
-
-    const onTouchEnd = () => {
-      if (!sidebarDragRef.current.dragging) return;
-      sidebarDragRef.current.dragging = false;
-      const transform = sidebar.style.transform;
-      const match = transform.match(/translateX\(-?([\d.]+)px\)/);
-      const offset = match ? parseFloat(match[1]) : 0;
-      const threshold = Math.min(sidebar.offsetWidth * 0.3, 80);
-
-      if (offset > threshold) {
-        setSidebarClosing(true);
-      } else {
-        sidebar.style.transition = 'transform 0.28s cubic-bezier(0.16, 1, 0.3, 1)';
-        sidebar.style.transform = '';
-      }
-    };
-
-    sidebar.addEventListener('touchstart', onTouchStart, { passive: false });
-    sidebar.addEventListener('touchmove', onTouchMove, { passive: false });
-    sidebar.addEventListener('touchend', onTouchEnd);
-    return () => {
-      sidebar.removeEventListener('touchstart', onTouchStart);
-      sidebar.removeEventListener('touchmove', onTouchMove);
-      sidebar.removeEventListener('touchend', onTouchEnd);
-      sidebar.style.transition = '';
-      sidebar.style.transform = '';
-    };
-  }, [mobileMenuOpen]);
-
-  // Sidebar closing: wait for exit animation then actually close
-  useEffect(() => {
-    if (!sidebarClosing) return;
-    const timer = setTimeout(() => {
-      setMobileMenuOpen(false);
-      setSidebarClosing(false);
-    }, 280);
-    return () => clearTimeout(timer);
-  }, [sidebarClosing]);
 
   // Track scroll position for topbar shadow
   useEffect(() => {
@@ -552,7 +490,7 @@ function AppLayout({ children }) {
 
   const navItems = [];
   if (role === 'SUPER_ADMIN') {
-    navItems.push({ to: '/', label: 'Tableau de bord', icon: 'dashboard' });
+    navItems.push({ to: '/', label: 'Tableau de bord', shortLabel: 'Accueil', icon: 'dashboard' });
     navItems.push({ to: '/assistant', label: 'Assistant', icon: 'assistant' });
     navItems.push({ to: '/users', label: 'Utilisateurs', icon: 'users' });
     navItems.push({ to: '/products', label: 'Produits', icon: 'products' });
@@ -626,6 +564,7 @@ function AppLayout({ children }) {
   const tabs = navItems.filter((item) => item.to !== '/assistant');
   const showMenuTab = tabs.length > 5;
   const bottomItems = showMenuTab ? tabs.slice(0, 4) : tabs;
+  const isOnTab = bottomItems.some((item) => (item.to === '/' ? location.pathname === '/' : location.pathname.startsWith(item.to)));
 
   return (
     <div className="app-layout">
@@ -637,16 +576,11 @@ function AppLayout({ children }) {
         <div className="topbar-left">
           <button
             className="hamburger"
-            onClick={() => { if (mobileMenuOpen) setSidebarClosing(true); else setMobileMenuOpen(true); }}
-            aria-label={mobileMenuOpen ? 'Fermer le menu' : 'Ouvrir le menu'}
+            onClick={() => setMobileMenuOpen(true)}
+            aria-label="Ouvrir le menu"
+            aria-expanded={mobileMenuOpen}
           >
-            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
-              {mobileMenuOpen ? (
-                <path d="M5 5l10 10M15 5L5 15" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-              ) : (
-                <path d="M3 5h14M3 10h14M3 15h14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-              )}
-            </svg>
+            <IconMenu />
           </button>
           <span className="topbar-page-title">{getCurrentPageTitle()}</span>
         </div>
@@ -702,13 +636,10 @@ function AppLayout({ children }) {
       )}
 
       <div className="app-body">
-        {/* Sidebar Desktop */}
+        {/* Sidebar, wide screens only: phones have the MobileMenu */}
         <div className="sidebar-spacer" />
-        <aside
-          className={`sidebar ${mobileMenuOpen ? 'open' : ''}${sidebarClosing ? ' sidebar--closing' : ''}`}
-          ref={sidebarRef}
-        >
-          <div className="sidebar-brand" onClick={() => { navigate('/'); setMobileMenuOpen(false); }}>
+        <aside className="sidebar">
+          <div className="sidebar-brand" onClick={() => navigate('/')}>
             <div className="sidebar-logo">Right Way<span className="logo-accent">.</span></div>
             <div className="sidebar-subtitle">STE RIGHT WAY FOR TRADING</div>
           </div>
@@ -722,7 +653,6 @@ function AppLayout({ children }) {
                   to={item.to}
                   end={item.to === '/'}
                   className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
-                  onClick={() => setMobileMenuOpen(false)}
                 >
                   <span className="nav-icon">{Icon && <Icon />}</span>
                   <span className="nav-label">{item.label}</span>
@@ -746,14 +676,6 @@ function AppLayout({ children }) {
           </div>
         </aside>
 
-        {/* Mobile overlay */}
-        {mobileMenuOpen && (
-          <div
-            className={`sidebar-overlay${sidebarClosing ? ' sidebar-overlay--closing' : ''}`}
-            onClick={() => setSidebarClosing(true)}
-          />
-        )}
-
         {/* Main Content */}
         <main className="main-content">
           <PullToRefresh onRefresh={async () => { window.location.reload(); }}>
@@ -776,15 +698,15 @@ function AppLayout({ children }) {
               className={({ isActive }) => `bottom-nav-item ${isActive ? 'active' : ''}`}
             >
               <span className="bn-icon">{Icon && <Icon />}</span>
-              <span className="bn-label">{item.label}</span>
+              <span className="bn-label">{item.shortLabel || item.label}</span>
             </NavLink>
           );
         })}
         {showMenuTab && (
           <button
             type="button"
-            className={`bottom-nav-item bottom-nav-menu ${mobileMenuOpen ? 'active' : ''}`}
-            onClick={() => { if (mobileMenuOpen) setSidebarClosing(true); else setMobileMenuOpen(true); }}
+            className={`bottom-nav-item bottom-nav-menu ${isOnTab ? '' : 'active'}`}
+            onClick={() => setMobileMenuOpen(true)}
             aria-label="Plus de menus"
             aria-expanded={mobileMenuOpen}
           >
@@ -793,6 +715,17 @@ function AppLayout({ children }) {
           </button>
         )}
       </nav>
+
+      <MobileMenu
+        isOpen={mobileMenuOpen}
+        onClose={() => setMobileMenuOpen(false)}
+        items={navItems}
+        icons={ICON_MAP}
+        name={user?.full_name}
+        initials={getInitials(user?.full_name)}
+        roleLabel={getRoleLabel(role)}
+        onLogout={requestLogout}
+      />
 
       {role === 'SUPER_ADMIN' && <FlashMessage />}
 

@@ -542,7 +542,7 @@
 }
 
 /* ================================================================
-   SIDEBAR — Fixed Desktop / Drawer Mobile
+   SIDEBAR — Wide screens
    ================================================================ */
 
 /* App body: flex row with spacer to offset fixed sidebar */
@@ -558,7 +558,6 @@
   flex-shrink: 0;
 }
 
-/* Sidebar: fixed on desktop, slide drawer on mobile */
 .sidebar {
   position: fixed;
   top: calc(52px + var(--safe-top));
@@ -569,7 +568,6 @@
   display: flex;
   flex-direction: column;
   z-index: var(--z-sidebar);
-  transform: translateX(0);
   overflow: hidden;
 }
 
@@ -678,6 +676,11 @@
 
 .nav-item.active .nav-icon {
   color: var(--color-primary-light);
+}
+
+/* AssistantPage.css makes the star dark green, for its white page */
+.sidebar .assistant-mark-star {
+  color: inherit;
 }
 
 .nav-icon {
@@ -808,13 +811,6 @@
   outline-offset: 2px;
 }
 
-/* ================================================================
-   MOBILE OVERLAY & DRAWER
-   ================================================================ */
-.sidebar-overlay {
-  display: none;
-}
-
 /* ===== Main Content ===== */
 .main-content {
   flex: 1;
@@ -849,20 +845,12 @@ body.capacitor-native .bottom-nav {
 }
 
 /* Capacitor APK: match the bottom-nav clearance across every element
-   that must sit above it — page content, sidebar drawer, backdrop, and
-   the notification bottom sheet.  Without these overrides the browser-
+   that must sit above it — page content and the notification bottom
+   sheet.  Without these overrides the browser-
    default 56px+0px lets the bottom-nav occlude the last ~24-34 px of
    each panel. */
 body.capacitor-native .main-content {
   padding-bottom: calc(56px + max(env(safe-area-inset-bottom, 24px), 24px));
-}
-
-body.capacitor-native .sidebar {
-  bottom: calc(56px + max(env(safe-area-inset-bottom, 24px), 24px));
-}
-
-body.capacitor-native .sidebar-overlay {
-  bottom: calc(56px + max(env(safe-area-inset-bottom, 24px), 24px));
 }
 
 body.capacitor-native .notif-sheet {
@@ -965,62 +953,16 @@ body.capacitor-native .notif-sheet {
   }
 }
 
-/* Mobile: drawer pattern */
+/* Mobile: bottom tabs and the MobileMenu */
 @media (max-width: 768px) {
   .hamburger {
     display: flex;
   }
 
-  /* Sidebar becomes off-canvas drawer with spring animation */
-  .sidebar {
-    transform: translateX(-100%);
-    transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1);
-    box-shadow: none;
-    z-index: var(--z-drawer);
-    width: 280px;
-    bottom: calc(56px + var(--safe-bottom));
-  }
-
-  .sidebar.open {
-    transform: translateX(0);
-    box-shadow: 4px 0 24px rgba(15, 23, 42, 0.25), 1px 0 4px rgba(15, 23, 42, 0.1);
-  }
-
-  /* Closing animation — faster ease-in for natural dismiss feel */
-  .sidebar.open.sidebar--closing {
-    transition: transform 0.22s cubic-bezier(0.4, 0, 0.6, 1);
-    transform: translateX(-100%);
-  }
-
-  /* Hide spacer on mobile — sidebar overlays content */
+  /* The MobileMenu replaces it */
+  .sidebar,
   .sidebar-spacer {
     display: none;
-  }
-
-  /* Overlay backdrop — coordinated with drawer timing */
-  .sidebar-overlay {
-    display: block;
-    position: fixed;
-    inset: 0;
-    top: calc(52px + var(--safe-top));
-    bottom: calc(56px + var(--safe-bottom));
-    background: rgba(15, 23, 42, 0.5);
-    z-index: var(--z-overlay);
-    animation: sidebarOverlayIn 0.28s ease-out;
-  }
-
-  @keyframes sidebarOverlayIn {
-    from { opacity: 0; }
-    to { opacity: 1; }
-  }
-
-  .sidebar-overlay--closing {
-    animation: sidebarOverlayOut 0.22s ease-out forwards;
-  }
-
-  @keyframes sidebarOverlayOut {
-    from { opacity: 1; }
-    to { opacity: 0; }
   }
 
   .main-content {
@@ -1043,22 +985,22 @@ body.capacitor-native .notif-sheet {
   }
 }
 
-/* Desktop: fixed sidebar always visible, no animation */
-@media (min-width: 769px) {
-  .sidebar {
-    transform: translateX(0) !important;
-    transition: none;
+/* A phone held sideways: little height, so the pages come before the profile */
+@media (min-width: 769px) and (max-height: 560px) {
+  .sidebar-brand {
+    padding: var(--space-2) var(--space-5);
   }
 
-  .sidebar-spacer {
-    display: block;
-  }
-
-  .sidebar-overlay {
-    display: none !important;
-  }
-
-  .hamburger {
+  .sidebar-subtitle,
+  .sic-avatar-ring,
+  .sic-role-badge {
     display: none;
+  }
+
+  .sidebar-identity-card {
+    flex-direction: row;
+    justify-content: space-between;
+    margin: var(--space-2) var(--space-3);
+    padding: var(--space-1) var(--space-3);
   }
 }

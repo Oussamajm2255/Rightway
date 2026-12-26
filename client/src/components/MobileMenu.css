@@ -1,0 +1,244 @@
+/* The menu on a phone (≤ 768px). Wider screens have the fixed sidebar of AppLayout.css. */
+
+.mobile-menu {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-drawer);
+  touch-action: pan-y; /* sideways moves are ours */
+}
+
+.mobile-menu.is-closing {
+  pointer-events: none;
+}
+
+.mobile-menu-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(8, 24, 18, 0.55);
+  touch-action: none;
+  transition: opacity 0.24s ease-out;
+  animation: mobileMenuFade 0.24s ease-out;
+}
+
+.mobile-menu.is-closing .mobile-menu-backdrop {
+  opacity: 0;
+}
+
+.mobile-menu-panel {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: min(84vw, 320px);
+  display: flex;
+  flex-direction: column;
+  padding: var(--safe-top) 0 var(--safe-bottom);
+  background: var(--color-ink);
+  color: #fff;
+  border-radius: 0 20px 20px 0;
+  box-shadow: 0 0 40px rgba(8, 24, 18, 0.35);
+  outline: none;
+  overflow: hidden;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.24s cubic-bezier(0.32, 0.72, 0, 1);
+  animation: mobileMenuIn 0.28s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.mobile-menu.is-closing .mobile-menu-panel {
+  transform: translateX(-105%);
+}
+
+@keyframes mobileMenuIn {
+  from { transform: translateX(-105%); }
+}
+
+@keyframes mobileMenuFade {
+  from { opacity: 0; }
+}
+
+/* ===== Head ===== */
+.mobile-menu-head {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px 6px 24px;
+}
+
+.mobile-menu-logo {
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-weight: var(--weight-extrabold);
+  letter-spacing: -0.03em;
+}
+
+.mobile-menu-logo span {
+  color: var(--color-red);
+}
+
+.mobile-menu-button {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: none;
+  border-radius: 12px;
+  background: none;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.mobile-menu-button:active {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+
+/* ===== Pages ===== */
+/* The rows share the height there is, from 40 to 48px: on most phones every page is visible without scrolling. */
+.mobile-menu-nav {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 2px 12px 8px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.mobile-menu-nav.has-more {
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 56px), transparent);
+  mask-image: linear-gradient(#000 calc(100% - 56px), transparent);
+}
+
+.mobile-menu-nav::-webkit-scrollbar {
+  display: none;
+}
+
+.mobile-menu-nav ul {
+  display: contents;
+  list-style: none;
+}
+
+.mobile-menu-nav li {
+  flex: 1 0 40px;
+  max-height: 48px;
+  display: flex;
+}
+
+.mobile-menu-nav ul + ul li:first-child {
+  flex-basis: 47px; /* 40 + the line and its space */
+  max-height: 55px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.mobile-menu-link {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 14px;
+  border-radius: 12px;
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 0.9375rem;
+  font-weight: var(--weight-medium);
+}
+
+.mobile-menu-link svg {
+  flex-shrink: 0;
+  width: 21px;
+  height: 21px;
+}
+
+.mobile-menu-link span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mobile-menu-link:active {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.mobile-menu-link.active {
+  background: rgba(255, 255, 255, 0.13);
+  color: #fff;
+  font-weight: var(--weight-semibold);
+}
+
+.mobile-menu-link.active svg {
+  color: var(--color-primary-light);
+}
+
+/* AssistantPage.css makes the star dark green, for its white page */
+.mobile-menu .assistant-mark-star {
+  color: inherit;
+}
+
+.mobile-menu-link:focus-visible,
+.mobile-menu-button:focus-visible {
+  outline: 2px solid var(--color-primary-light);
+  outline-offset: -2px;
+}
+
+/* ===== Who is signed in ===== */
+.mobile-menu-foot {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 8px 8px 20px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.mobile-menu-avatar {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 2px solid var(--color-red);
+  border-radius: 50%;
+  font-size: 0.8125rem;
+  font-weight: var(--weight-bold);
+}
+
+.mobile-menu-who {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  line-height: 1.35;
+}
+
+.mobile-menu-who strong,
+.mobile-menu-who span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mobile-menu-who strong {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.mobile-menu-who span {
+  font-size: var(--text-xs);
+  color: rgba(255, 255, 255, 0.6);
+}
+
+@media (max-width: 768px) {
+  body.mobile-menu-open {
+    overflow: hidden;
+  }
+}
+
+@media (min-width: 769px) {
+  .mobile-menu {
+    display: none;
+  }
+}
