@@ -11,12 +11,12 @@ const names = (list, count) => list.slice(0, count).map((p) => p.produit);
 
 async function build() {
   const today = day();
-  const [month, recent, expenses, declared, closed, team, teamBefore, open, late, out, low, asleep, pending, vehicles, monthEnd, nextMonth, teamMonth, toBuy, fixed, fuel, basics, removed, cancelled, products] = await Promise.all([
-    tools.read('bilan', { du: `${today.slice(0, 8)}01` }), tools.read('bilan'), tools.read('prelevements', { par: 'categorie' }), tools.read('ventes', { par: 'commercial', base: 'declaration', du: today }),
+  const [month, recent, expenses, declared, closed, team, teamBefore, open, late, out, low, asleep, pending, vehicles, monthEnd, nextMonth, teamMonth, toBuy, fixed, basics, removed, cancelled, products] = await Promise.all([
+    tools.read('bilan', { du: `${today.slice(0, 8)}01` }), tools.read('bilan'), tools.read('prelevements', { par: 'poste' }), tools.read('ventes', { par: 'commercial', base: 'declaration', du: today }),
     tools.read('ventes', { par: 'total', du: today }), tools.read('commerciaux'),
     tools.read('commerciaux', { du: day(new Date(), 59), au: day(new Date(), 30) }), tools.read('livraisons'), tools.read('livraisons', { en_retard: true }),
     tools.read('stock', { filtre: 'rupture' }), tools.read('stock', { filtre: 'faible', tri: 'jours_restants' }), tools.read('stock', { filtre: 'dormant', tri: 'valeur' }),
-    tools.read('a_traiter'), tools.read('vehicules_en_direct'), tools.read('fin_de_mois'), tools.read('simulation'), tools.read('commerciaux', { du: `${today.slice(0, 8)}01` }), tools.read('stock', { filtre: 'a_commander' }), tools.read('prelevements', { par: 'charges_fixes' }), queries.findFuel({ from: day(new Date(), 29), to: today }), queries.findBasics(),
+    tools.read('a_traiter'), tools.read('vehicules_en_direct'), tools.read('fin_de_mois'), tools.read('simulation'), tools.read('commerciaux', { du: `${today.slice(0, 8)}01` }), tools.read('stock', { filtre: 'a_commander' }), tools.read('prelevements', { par: 'charges_fixes' }), queries.findBasics(),
     queries.findStockMovements({ from: day(new Date(), 29), to: today, type: 'AJUSTEMENT' }), tools.read('livraisons', { statut: 'ANNULE', du: day(new Date(), 29) }), queries.findStock(),
   ]);
   const revenueBefore = new Map(teamBefore.liste.map((c) => [c.commercial, c.chiffre_affaires]));
@@ -30,11 +30,7 @@ async function build() {
     mois_en_cours: month.periode, memes_dates_le_mois_d_avant: month.periode_precedente, pourquoi_ce_mois_est_different: month.pourquoi_ca_change, fin_de_mois: monthEnd,
     mois_prochain: { mois: nextMonth.mois, benefice_net_sans_rien_changer: nextMonth.sans_rien_changer.benefice_net, pour_ne_pas_perdre_d_argent: nextMonth.pour_ne_pas_perdre_d_argent },
     derniers_30_jours: recent.periode, les_30_jours_d_avant: recent.periode_precedente,
-    depenses_30_jours: expenses.liste.slice(0, 6),
-    voitures_30_jours: {
-      location: team.location_des_voitures?.deja_paye_sur_la_periode || 0, gazoil: money(fuel.reduce((sum, f) => sum + f.amount, 0)),
-      a_savoir: 'Totaux de lignes écrites différemment, déjà dans depenses_30_jours. Pour classer les dépenses, prends ces deux postes à la place de la catégorie transport.',
-    }, stock_au_prix_de_vente: month.stock_aujourdhui_au_prix_de_vente,
+    depenses_30_jours_par_poste: { total: expenses.total, classees: expenses.liste.slice(0, 8) }, stock_au_prix_de_vente: month.stock_aujourdhui_au_prix_de_vente,
     aujourdhui: {
       ventes_declarees: declared.total, par_commercial: declared.liste.map((c) => ({ nom: c.commercial, vendues: c.vendues, ca: c.chiffre_affaires })),
       ca_cloture: closed.total.chiffre_affaires,

@@ -42,7 +42,7 @@ const READING = `Lire les chiffres sans se tromper :
 - Les frais de tournée (gazoil, réparations) sont payés par l'entreprise. Le commercial ne les rembourse pas.
 - Le conducteur d'un véhicule est celui d'aujourd'hui : ne lui attribue pas les trajets d'avant son arrivée. Sans magasin enregistré, un arrêt long est sans doute un client.
 - Les causes se recoupent : ne les additionne pas pour expliquer un total.
-- Dépenses : regarde d'abord les plus gros postes, même stables, et ce qu'il y a dedans. Une grosse charge fixe pèse plus qu'une petite hausse.
+- Dépenses : elles sont déjà classées dans « depenses_30_jours_par_poste » ; garde ces postes, cet ordre et ces montants. Regarde d'abord les plus gros, même stables, et ce qu'il y a dedans. Une grosse charge fixe pèse plus qu'une petite hausse.
 - Une seule tournée ne suffit pas à juger un commercial.
 - Une hypothèse chiffrée (casse, vol, ventes manquées) s'annonce comme une hypothèse, à part des chiffres réels.`;
 

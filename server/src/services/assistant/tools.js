@@ -68,11 +68,34 @@ function costsAndRest(c, { from, to }, rentalPerDay) {
   };
 }
 
-/** The rental paid for everyone: what is recorded for one commercial is already in their tour expenses. */
-function isSharedCarRental({ category, description, commercial }) {
+const CAR_RENTAL = 'Location des voitures';
+
+/** What the money really went to: rental and fuel are written in many ways, under several categories. */
+function expenseKind({ category, description }) {
   const text = simplified(`${category} ${description}`);
-  return commercial === 'Entreprise' && text.includes('location') && /voiture|vehicule/.test(text);
+  if (text.includes('location') && /voiture|vehicule/.test(text)) return CAR_RENTAL;
+  return /ga[sz].{0,2}il|carburant|essence|mazout/.test(text) ? 'Gazoil' : category;
 }
+
+/** The kinds of expenses, the biggest first, each with its main lines. */
+function rankExpenses(expenses) {
+  const kinds = new Map();
+  for (const e of expenses) {
+    const kind = kinds.get(expenseKind(e)) || { montant: 0, operations: 0, lines: new Map() };
+    const line = (e.description || '').replace(/\s+-\s+.*\d{4}\s*$/, '').trim() || 'Sans description';
+    kind.montant += e.amount;
+    kind.operations += 1;
+    kind.lines.set(line, (kind.lines.get(line) || 0) + e.amount);
+    kinds.set(expenseKind(e), kind);
+  }
+  return [...kinds].sort(([, a], [, b]) => b.montant - a.montant).map(([poste, { montant, operations, lines }], index) => ({
+    rang: index + 1, poste, montant: money(montant), operations,
+    principales: [...lines].sort(([, a], [, b]) => b - a).slice(0, 4).map(([line, amount]) => `${line} : ${money(amount)} DT`),
+  }));
+}
+
+/** The rental paid for everyone: what is recorded for one commercial is already in their tour expenses. */
+const isSharedCarRental = (expense) => expense.commercial === 'Entreprise' && expenseKind(expense) === CAR_RENTAL;
 
 const COVER_DAYS = 15;
 
@@ -362,8 +385,8 @@ const TOOLS = [
   },
   {
     name: 'prelevements',
-    description: 'Dépenses de l\'entreprise (prélèvements) d\'une période, par catégorie, par mois, par commercial ou en liste. par "categorie" donne aussi de quoi chaque catégorie est faite ; "charges_fixes" : les dépenses programmées et ce qu\'elles coûtent par mois.',
-    parameters: { ...PERIOD, par: choice(['categorie', 'mois', 'commercial', 'liste', 'charges_fixes'], 'Regroupement'), statut: choice(['VALIDE', 'EN_ATTENTE', 'REJETE'], 'Par défaut VALIDE'), recherche: { type: 'string', description: 'Dans la catégorie ou la description' }, limite: { type: 'integer', description: 'Nombre de lignes' } },
+    description: 'Dépenses de l\'entreprise (prélèvements) d\'une période, par catégorie, par mois, par commercial ou en liste. par "poste" : les plus grosses dépenses déjà classées, avec tout le gazoil et toutes les locations de voitures regroupés, à utiliser pour « où part l\'argent ? » ; "categorie" suit les catégories de l\'application ; "charges_fixes" : les dépenses programmées et ce qu\'elles coûtent par mois.',
+    parameters: { ...PERIOD, par: choice(['poste', 'categorie', 'mois', 'commercial', 'liste', 'charges_fixes'], 'Regroupement'), statut: choice(['VALIDE', 'EN_ATTENTE', 'REJETE'], 'Par défaut VALIDE'), recherche: { type: 'string', description: 'Dans la catégorie ou la description' }, limite: { type: 'integer', description: 'Nombre de lignes' } },
     required: ['par'],
     label: (args) => (args.par === 'charges_fixes' ? 'Charges fixes' : label('Prélèvements', args)),
     async run(args) {
@@ -380,6 +403,10 @@ const TOOLS = [
         }));
       }
       const filters = { ...readPeriod(args), status: args.statut || 'VALIDE', search: args.recherche };
+      if (args.par === 'poste') {
+        const list = rankExpenses(await queries.findExpenses(filters));
+        return { du: filters.from, au: filters.to, total: money(list.reduce((s, e) => s + e.montant, 0)), ...rows(list, args.limite) };
+      }
       const list = args.par === 'liste'
         ? (await queries.findExpenses(filters)).map((e) => ({ jour: e.day, montant: e.amount, categorie: e.category, description: e.description, pour: e.commercial }))
         : (await queries.findExpenseTotals({ ...filters, group: args.par })).map((e) => ({ [args.par]: e.label, montant: money(e.amount), operations: e.count }));
