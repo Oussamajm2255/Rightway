@@ -11,22 +11,24 @@ const names = (list, count) => list.slice(0, count).map((p) => p.produit);
 
 async function build() {
   const today = day();
-  const [month, recent, expenses, declared, closed, team, teamBefore, open, late, out, low, asleep, pending, vehicles, monthEnd, basics, removed, cancelled, products] = await Promise.all([
+  const [month, recent, expenses, declared, closed, team, teamBefore, open, late, out, low, asleep, pending, vehicles, monthEnd, nextMonth, basics, removed, cancelled, products] = await Promise.all([
     tools.read('bilan', { du: `${today.slice(0, 8)}01` }), tools.read('bilan'), tools.read('prelevements', { par: 'categorie' }), tools.read('ventes', { par: 'commercial', base: 'declaration', du: today }),
     tools.read('ventes', { par: 'total', du: today }), tools.read('commerciaux'),
     tools.read('commerciaux', { du: day(new Date(), 59), au: day(new Date(), 30) }), tools.read('livraisons'), tools.read('livraisons', { en_retard: true }),
     tools.read('stock', { filtre: 'rupture' }), tools.read('stock', { filtre: 'faible', tri: 'jours_restants' }), tools.read('stock', { filtre: 'dormant', tri: 'valeur' }),
-    tools.read('a_traiter'), tools.read('vehicules_en_direct'), tools.read('fin_de_mois'), queries.findBasics(),
+    tools.read('a_traiter'), tools.read('vehicules_en_direct'), tools.read('fin_de_mois'), tools.read('simulation'), queries.findBasics(),
     queries.findStockMovements({ from: day(new Date(), 29), to: today, type: 'AJUSTEMENT' }), tools.read('livraisons', { statut: 'ANNULE', du: day(new Date(), 29) }), queries.findStock(),
   ]);
   const revenueBefore = new Map(teamBefore.liste.map((c) => [c.commercial, c.chiffre_affaires]));
   const everyone = [...team.liste, ...teamBefore.liste.filter((c) => !team.liste.some((t) => t.commercial === c.commercial)).map((c) => ({ ...c, chiffre_affaires: 0, livraisons_cloturees: 0, taux_vendu_pct: null }))];
   const priceOf = new Map(products.map((p) => [p.name, p.purchase_price]));
   const taken = removed.filter((m) => m.quantity < 0).map((m) => ({ produit: m.product, quantite: m.quantity, valeur: money(-m.quantity * (priceOf.get(m.product) || 0)), raison: m.reason, par: m.by, le: m.day }));
+  const missing = out.liste.filter((p) => p.vendues_30_jours > 0);
   return {
     maintenant: new Date().toLocaleString('fr-FR', { timeZone: TIME_ZONE, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
     premieres_donnees_le: basics.first_day, magasins_enregistres: basics.stores,
     mois_en_cours: month.periode, memes_dates_le_mois_d_avant: month.periode_precedente, pourquoi_ce_mois_est_different: month.pourquoi_ca_change, fin_de_mois: monthEnd,
+    mois_prochain: { mois: nextMonth.mois, benefice_net_sans_rien_changer: nextMonth.sans_rien_changer.benefice_net, pour_ne_pas_perdre_d_argent: nextMonth.pour_ne_pas_perdre_d_argent },
     derniers_30_jours: recent.periode, les_30_jours_d_avant: recent.periode_precedente,
     depenses_30_jours: expenses.liste.slice(0, 6), stock_au_prix_de_vente: month.stock_aujourdhui_au_prix_de_vente,
     aujourdhui: {
@@ -44,7 +46,7 @@ async function build() {
     livraisons_ouvertes: open.par_statut,
     livraisons_qui_trainent: late.liste.slice(0, 8).map((l) => ({ ref: l.reference, lien: l.lien, commercial: l.commercial, statut: l.statut, jours: l.jours_dans_ce_statut, marchandise: l.marchandise })),
     stock: {
-      en_rupture: names(out.liste.filter((p) => p.vendues_30_jours > 0), 10),
+      en_rupture_alors_qu_ils_se_vendent: { nombre: missing.length, principaux: names(missing, 10) },
       bientot_epuise: low.liste.slice(0, 10).map((p) => `${p.produit} (${p.au_depot} au dépôt, ${p.jours_restants} j)`),
       dort_depuis_45_jours: names(asleep.liste, 6), valeur_qui_dort: asleep.valeur_au_depot.prix_achat,
     },

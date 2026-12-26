@@ -53,10 +53,11 @@ function breakEven({ expected, team, today, sold, first, last, daysInMonth, elap
   const daysLeft = sellingDays(today, last);
   const missing = Math.max(0, needed - sold);
   const effort = daysLeft ? missing / daysLeft / (expected.chiffre_affaires / days) : Infinity; // 1: today's pace is enough
+  const isOutOfReach = effort > 1.4;
   return {
     reste_du_mois: {
       deja_vendu: Math.round(sold), encore_a_vendre: Math.round(missing), jours_de_vente_restants: daysLeft, par_jour_restant: daysLeft ? Math.round(missing / daysLeft) : undefined,
-      conclusion: effort <= 1 ? 'atteint au rythme actuel' : effort <= 1.4 ? 'possible avec un effort'
+      conclusion: effort <= 1 ? 'atteint au rythme actuel' : !isOutOfReach ? 'possible avec un effort'
         : 'hors d\'atteinte ce mois-ci par les ventes : dis-le, propose de limiter la perte et donne les objectifs du mois prochain',
     },
     jours_de_vente_du_mois: `${days} (du lundi au samedi)`,
@@ -64,7 +65,7 @@ function breakEven({ expected, team, today, sold, first, last, daysInMonth, elap
     ventes_prevues_au_rythme_actuel: { mois: Math.round(expected.chiffre_affaires), par_jour: Math.round(expected.chiffre_affaires / days) },
     reste_par_100_DT_vendus: Math.round(kept * 1000) / 10,
     ventes_en_moins_a_faire_pour_1000_DT_de_depenses_evitees: Math.round(1000 / kept),
-    objectif_par_commercial_et_par_jour_sur_un_mois_entier: targets(sellers, needed / days),
+    objectif_par_commercial_et_par_jour_sur_un_mois_entier: isOutOfReach ? undefined : targets(sellers, needed / days),
     actifs_sans_livraison_cloturee_ce_mois: active.filter((c) => !(c.revenue > 0)).map((c) => c.name),
     vendu_ce_mois_par_des_comptes_desactives: Math.round(team.filter((c) => !c.is_active).reduce((total, c) => total + c.revenue, 0)) || undefined,
   };
