@@ -115,4 +115,14 @@ async function deactivate(id) {
   return rows[0] || null;
 }
 
-module.exports = { findAll, findActivePersonnel, findById, findByEmail, create, update, setPassword, deactivate };
+/** Hidden accounts stay closed: they are not shown anywhere, so nobody could close them again. */
+async function reactivate(id) {
+  const { rows } = await pool.query(
+    `UPDATE users SET is_active = true, failed_login_attempts = 0, locked_until = NULL
+     WHERE id = $1 AND is_hidden = false RETURNING id, full_name, email, role`,
+    [id]
+  );
+  return rows[0] || null;
+}
+
+module.exports = { findAll, findActivePersonnel, findById, findByEmail, create, update, setPassword, deactivate, reactivate };

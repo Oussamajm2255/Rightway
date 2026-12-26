@@ -12,10 +12,10 @@ function UsersPage() {
   const [showForm, setShowForm] = useState(false);
   const [passwordChangedFor, setPasswordChangedFor] = useState(null);
   const [editingUser, setEditingUser] = useState(null);
-  const [deletingUser, setDeletingUser] = useState(null);
-  const [deletePassword, setDeletePassword] = useState('');
-  const [deleteError, setDeleteError] = useState('');
-  const [deleting, setDeleting] = useState(false);
+  const [statusUser, setStatusUser] = useState(null);
+  const [statusPassword, setStatusPassword] = useState('');
+  const [statusError, setStatusError] = useState('');
+  const [savingStatus, setSavingStatus] = useState(false);
   const [togglingRem, setTogglingRem] = useState(null); // id of user being toggled
   const [editingSalary, setEditingSalary] = useState(null); // { userId, value }
   const [savingSalary, setSavingSalary] = useState(null); // userId being saved
@@ -101,27 +101,27 @@ function UsersPage() {
     fetchUsers();
   }
 
-  function handleDeleteClick(user) {
-    setDeletingUser(user);
-    setDeletePassword('');
-    setDeleteError('');
+  function handleStatusClick(user) {
+    setStatusUser(user);
+    setStatusPassword('');
+    setStatusError('');
   }
 
-  async function handleDeleteConfirm() {
-    if (!deletePassword) {
-      setDeleteError('Veuillez saisir votre mot de passe.');
+  async function handleStatusConfirm() {
+    if (!statusPassword) {
+      setStatusError('Veuillez saisir votre mot de passe.');
       return;
     }
-    setDeleting(true);
-    setDeleteError('');
+    setSavingStatus(true);
+    setStatusError('');
     try {
-      await apiPut(`/users/${deletingUser.id}/deactivate`, { password: deletePassword });
-      setDeletingUser(null);
+      await apiPut(`/users/${statusUser.id}/${statusUser.is_active ? 'deactivate' : 'reactivate'}`, { password: statusPassword });
+      setStatusUser(null);
       fetchUsers();
     } catch (err) {
-      setDeleteError(err.message);
+      setStatusError(err.message);
     } finally {
-      setDeleting(false);
+      setSavingStatus(false);
     }
   }
 
@@ -304,12 +304,12 @@ function UsersPage() {
                     >
                       Modifier
                     </button>
-                    {user.is_active && user.role !== 'SUPER_ADMIN' && (
+                    {user.role !== 'SUPER_ADMIN' && (
                       <button
-                        className="btn btn-sm btn-outline-danger"
-                        onClick={() => handleDeleteClick(user)}
+                        className={`btn btn-sm ${user.is_active ? 'btn-outline-danger' : 'btn-outline-success'}`}
+                        onClick={() => handleStatusClick(user)}
                       >
-                        Désactiver
+                        {user.is_active ? 'Désactiver' : 'Réactiver'}
                       </button>
                     )}
                   </td>
@@ -347,19 +347,27 @@ function UsersPage() {
         />
       )}
 
-      {/* Delete Confirmation Modal */}
-      {deletingUser && (
-        <div className="modal-overlay" onClick={() => setDeletingUser(null)}>
+      {/* Deactivate / Reactivate Confirmation Modal */}
+      {statusUser && (
+        <div className="modal-overlay" onClick={() => setStatusUser(null)}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-            <h3 className="modal-title">Désactiver l'utilisateur</h3>
+            <h3 className="modal-title">{statusUser.is_active ? "Désactiver l'utilisateur" : "Réactiver l'utilisateur"}</h3>
             <div className="modal-summary">
-              <p>Vous allez désactiver le compte de :</p>
-              <p className="summary-highlight">{deletingUser.full_name} ({deletingUser.email})</p>
-              <p className="summary-role">Rôle : {deletingUser.role}</p>
+              <p>Vous allez {statusUser.is_active ? 'désactiver' : 'réactiver'} le compte de :</p>
+              <p className="summary-highlight">{statusUser.full_name} ({statusUser.email})</p>
+              <p className="summary-role">Rôle : {statusUser.role}</p>
             </div>
-            <p className="modal-warning">Cette action est irréversible. L'utilisateur ne pourra plus se connecter.</p>
+            {statusUser.is_active ? (
+              <p className="modal-warning">L'utilisateur ne pourra plus se connecter. Vous pourrez réactiver son compte plus tard.</p>
+            ) : (
+              <p className="modal-info">
+                L'utilisateur pourra se reconnecter avec son mot de passe habituel.
+                {statusUser.remuneration_type === 'SALAIRE' && Number(statusUser.salary_amount) > 0
+                  && ` Son salaire de ${formatDT(statusUser.salary_amount)} sera de nouveau créé chaque mois.`}
+              </p>
+            )}
 
-            {deleteError && <div className="login-error">{deleteError}</div>}
+            {statusError && <div className="login-error">{statusError}</div>}
 
             <div className="form-group">
               <label className="form-label">Votre mot de passe</label>
@@ -367,17 +375,19 @@ function UsersPage() {
                 type="password"
                 className="form-input"
                 placeholder="Mot de passe pour confirmer"
-                value={deletePassword}
-                onChange={(e) => setDeletePassword(e.target.value)}
+                value={statusPassword}
+                onChange={(e) => setStatusPassword(e.target.value)}
               />
             </div>
 
             <div className="modal-actions">
-              <button className="btn btn-secondary" onClick={() => setDeletingUser(null)}>
+              <button className="btn btn-secondary" onClick={() => setStatusUser(null)}>
                 Annuler
               </button>
-              <button className="btn btn-primary" onClick={handleDeleteConfirm} disabled={deleting}>
-                {deleting ? 'Désactivation...' : 'Confirmer la désactivation'}
+              <button className="btn btn-primary" onClick={handleStatusConfirm} disabled={savingStatus}>
+                {statusUser.is_active
+                  ? (savingStatus ? 'Désactivation...' : 'Confirmer la désactivation')
+                  : (savingStatus ? 'Réactivation...' : 'Confirmer la réactivation')}
               </button>
             </div>
           </div>

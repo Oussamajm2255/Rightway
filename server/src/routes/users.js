@@ -8,6 +8,7 @@ const {
   createUser,
   updateUser,
   deactivateUser,
+  reactivateUser,
   listCommercials,
   getTrackingSettings,
   updateTrackingSettings,
@@ -40,5 +41,8 @@ router.put('/:id', authorize('SUPER_ADMIN'), updateUserRules, updateUser);
 
 // PUT /api/users/:id/deactivate (deactivate)
 router.put('/:id/deactivate', authorize('SUPER_ADMIN'), deactivateUser);
+
+// PUT /api/users/:id/reactivate
+router.put('/:id/reactivate', authorize('SUPER_ADMIN'), reactivateUser);
 
 module.exports = router;

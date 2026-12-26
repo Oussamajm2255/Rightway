@@ -396,6 +396,16 @@ h3 { font-size: var(--text-md); }
   border-color: var(--color-danger);
 }
 
+.btn-outline-success {
+  background: var(--color-success-bg);
+  color: var(--color-success);
+  border-color: var(--color-success-border);
+}
+
+.btn-outline-success:hover:not(:disabled) {
+  border-color: var(--color-success);
+}
+
 /* Sizes */
 .btn-sm {
   padding: 0.3125rem 0.625rem;
@@ -776,7 +786,8 @@ textarea.form-input {
   background: #FEE2E2;
 }
 
-.row-inactive {
+/* The buttons of a closed account still work: only its details are dimmed */
+.row-inactive > td:not(.td-actions) {
   opacity: 0.55;
 }
 
@@ -910,6 +921,17 @@ body.capacitor-native .modal-overlay {
   background: var(--color-warning-bg);
   border: 1px solid var(--color-warning-border);
   color: var(--color-warning);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  margin-bottom: var(--space-4);
+  line-height: var(--leading-relaxed);
+}
+
+.modal-info {
+  background: var(--color-info-bg);
+  border: 1px solid var(--color-info-border);
+  color: var(--color-info);
   padding: var(--space-3);
   border-radius: var(--radius-md);
   font-size: var(--text-sm);

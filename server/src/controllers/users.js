@@ -193,24 +193,22 @@ async function updateUser(req, res) {
   }
 }
 
+/** Verify the requesting user's own password. */
+async function isOwnPassword(req) {
+  const { rows } = await pool.query('SELECT password_hash FROM users WHERE id = $1', [req.user.id]);
+  return verifyPassword(req.body.password, rows[0].password_hash);
+}
+
 /**
- * DELETE /api/users/:id
+ * PUT /api/users/:id/deactivate
  * Soft-deactivate with password confirmation
  */
 async function deactivateUser(req, res) {
   try {
-    const { password } = req.body;
-    if (!password) {
+    if (!req.body.password) {
       return res.status(400).json({ error: 'Votre mot de passe est requis pour désactiver un utilisateur.' });
     }
-
-    // Verify the requesting user's password
-    const { rows } = await require('../db/pool').query(
-      'SELECT password_hash FROM users WHERE id = $1',
-      [req.user.id]
-    );
-    const valid = await verifyPassword(password, rows[0].password_hash);
-    if (!valid) {
+    if (!(await isOwnPassword(req))) {
       return res.status(400).json({ error: 'Mot de passe incorrect.' });
     }
 
@@ -232,6 +230,37 @@ async function deactivateUser(req, res) {
     res.json({ user: deactivated, message: 'Utilisateur désactivé avec succès.' });
   } catch (err) {
     console.error('deactivateUser error:', err);
+    res.status(500).json({ error: 'Erreur interne du serveur' });
+  }
+}
+
+/**
+ * PUT /api/users/:id/reactivate
+ * Reopen a deactivated account with password confirmation. Sessions left on old devices do not come back.
+ */
+async function reactivateUser(req, res) {
+  try {
+    if (!req.body.password) {
+      return res.status(400).json({ error: 'Votre mot de passe est requis pour réactiver un utilisateur.' });
+    }
+    if (!(await isOwnPassword(req))) {
+      return res.status(400).json({ error: 'Mot de passe incorrect.' });
+    }
+
+    const { id } = req.params;
+    const targetUser = await userModel.findById(id);
+    if (targetUser?.is_active) {
+      return res.status(400).json({ error: 'Ce compte est déjà actif.' });
+    }
+
+    if (targetUser) await revokeAllUserTokens(id);
+    const reactivated = targetUser && await userModel.reactivate(id);
+    if (!reactivated) {
+      return res.status(404).json({ error: 'Utilisateur introuvable.' });
+    }
+    res.json({ user: reactivated, message: 'Utilisateur réactivé avec succès.' });
+  } catch (err) {
+    console.error('reactivateUser error:', err);
     res.status(500).json({ error: 'Erreur interne du serveur' });
   }
 }
@@ -314,4 +343,4 @@ async function updateTrackingSettings(req, res) {
   }
 }
 
-module.exports = { listUsers, getUser, createUser, updateUser, deactivateUser, listCommercials, getTrackingSettings, updateTrackingSettings };
+module.exports = { listUsers, getUser, createUser, updateUser, deactivateUser, reactivateUser, listCommercials, getTrackingSettings, updateTrackingSettings };
