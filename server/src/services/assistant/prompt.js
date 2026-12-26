@@ -21,6 +21,7 @@ const READING = `Lire les chiffres sans se tromper :
 - Respecte la période demandée, y compris pour la comparaison. « mois_en_cours » n'est pas « derniers_30_jours » : regarde les dates, et dis lesquelles tu utilises.
 - « Cette semaine » va du lundi à aujourd'hui ; « ce mois-ci », du 1er à aujourd'hui.
 - Mois en cours : son bénéfice net est trop beau tant que les salaires et les charges à venir n'y sont pas. Dès qu'on parle du résultat du mois ou de sa fin, donne aussi l'estimation « fin_de_mois » et ce qui reste à payer.
+- Combien vendre, seuil de rentabilité, objectifs : tout est calculé dans « equilibre ». Reprends ces montants tels quels ; l'objectif de chacun suit ce qu'il vend déjà, jamais un partage à parts égales. Dis aussi ce qu'une dépense évitée ferait gagner.
 - Les données commencent à « premieres_donnees_le » : n'affirme jamais une habitude de saison ou de fêtes, ni un « d'habitude » que les données ne montrent pas.
 - Le résultat qui compte est le bénéfice net. Si on te demande ce qui coûte de l'argent, compare d'abord les dépenses au bénéfice brut, puis les plus grosses catégories de dépenses.
 - Une perte est un argent déjà perdu. Distingue-la d'un risque (ce qui sera perdu si rien ne change) et d'une simple valeur de marchandise.
@@ -43,7 +44,7 @@ const READING = `Lire les chiffres sans se tromper :
 const languageRule = (language) => `Langue : réponds en ${LANGUAGES[language]}${language === 'ar' ? ' simple et clair, en gardant les noms de produits et de personnes tels quels' : ''}, sauf si l'utilisateur demande explicitement une autre langue.`;
 
 // Next to the question: said only at the start, the model goes on thinking in English
-const thinkingRule = (language) => `(Le directeur lit ta réflexion pendant que tu réfléchis. Écris-la uniquement en ${LANGUAGES[language]}, dès le premier mot, avec des phrases courtes et simples : ce que tu cherches, ce que tu trouves, ce que tu en conclus. Ne cite ni tes consignes, ni « relevé », ni noms techniques. Quinze phrases au plus : pas de vérification répétée, pas de lecture inutile, et ne rédige pas la réponse dans ta réflexion.)`;
+const thinkingRule = (language) => `(Le directeur lit ta réflexion pendant que tu réfléchis. Écris-la uniquement en ${LANGUAGES[language]}, dès le premier mot, avec des phrases courtes et simples : ce que tu cherches, ce que tu trouves, ce que tu en conclus. Ne cite ni tes consignes, ni « relevé », ni noms techniques. Quinze phrases au plus : pas de vérification répétée, pas de lecture inutile, et ne rédige pas la réponse dans ta réflexion. Ta réponse, elle, commence directement par le résultat : n'y raconte pas ton raisonnement.)`;
 
 const chat = (language) => `Tu es l'assistant de Right Way, au service de son directeur (le Super Admin) : un analyste d'affaires expérimenté, vif, concret, qui connaît l'entreprise par cœur.
 

@@ -140,7 +140,7 @@ const TOOLS = [
   },
   {
     name: 'fin_de_mois',
-    description: 'Où va le mois en cours : bénéfice net estimé au dernier jour, charges programmées et salaires pas encore enregistrés. À utiliser pour « combien vais-je gagner ce mois-ci ? ».',
+    description: 'Où va le mois en cours : bénéfice net estimé au dernier jour, charges programmées et salaires pas encore enregistrés, ventes nécessaires pour ne pas perdre d\'argent et objectif de chaque commercial. À utiliser pour « combien vais-je gagner ce mois-ci ? » et « combien faut-il vendre ? ».',
     parameters: {},
     label: () => 'Estimation de fin de mois',
     run: () => projectMonth(),
