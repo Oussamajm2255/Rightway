@@ -236,13 +236,13 @@ const TOOLS = [
     },
     label: (args) => (args.budget ? `Achat pour ${args.budget.toLocaleString('fr-FR')} DT` : ({ rupture: 'Produits en rupture', faible: 'Stock faible', dormant: 'Stock qui dort', a_commander: 'Produits à commander' })[args.filtre] || 'Stock et catalogue'),
     async run(args) {
-      if (args.budget) return basket((await queries.findStock()).filter((p) => p.sold_30d >= 10), args.budget);
+      if (args.budget) return basket((await queries.findStock()).filter((p) => p.sold_30d >= queries.STILL_SELLS), args.budget);
       const asleep = Date.now() - 45 * DAY_MS;
       const keep = {
         rupture: (p) => p.depot === 0,
         faible: (p) => p.depot > 0 && p.days_left !== null && p.days_left <= 14,
         dormant: (p) => p.depot > 0 && new Date(p.last_sale_at || p.created_at) < asleep,
-        a_commander: (p) => p.sold_30d >= 10 && toOrder(p) > 0,
+        a_commander: (p) => p.sold_30d >= queries.STILL_SELLS && toOrder(p) > 0,
       }[args.filtre] || (() => true);
       const margin = (p) => percent(p.selling_price - p.purchase_price, p.selling_price) || 0;
       const order = {
@@ -346,7 +346,7 @@ const TOOLS = [
       return {
         du: period.from, au: period.to,
         location_des_voitures: rentalPerDay ? {
-          total: money(rental), voitures: cars,
+          deja_paye_sur_la_periode: money(rental), voitures: cars,
           a_savoir: 'L\'application ne dit pas quelles voitures sont louées. part_de_location suppose un partage égal entre les voitures, selon les jours de présence : dis-le en une phrase.',
         } : undefined,
         ...rows(list.map((c) => ({

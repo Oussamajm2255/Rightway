@@ -25,7 +25,7 @@ const plural = (count, one, many) => `${count} ${count > 1 ? many : one}`;
 async function stock() {
   const products = await queries.findStock();
   const signals = [];
-  const out = products.filter((p) => p.depot === 0 && p.sold_30d >= 10).sort((a, b) => b.sold_30d * b.selling_price - a.sold_30d * a.selling_price);
+  const out = products.filter((p) => p.depot === 0 && p.sold_30d >= queries.STILL_SELLS).sort((a, b) => b.sold_30d * b.selling_price - a.sold_30d * a.selling_price);
   if (out.length) {
     const lost = out.reduce((sum, p) => sum + (p.sold_30d / 30) * 7 * p.selling_price, 0);
     signals.push({
@@ -36,7 +36,7 @@ async function stock() {
       facts: out.slice(0, 8).map((p) => ({ produit: p.name, vendus_30_jours: p.sold_30d, encore_en_tournee: p.on_the_road })),
     });
   }
-  const low = products.filter((p) => p.depot > 0 && p.sold_30d >= 10 && p.days_left <= 7).sort((a, b) => a.days_left - b.days_left);
+  const low = products.filter((p) => p.depot > 0 && p.sold_30d >= queries.STILL_SELLS && p.days_left <= 7).sort((a, b) => a.days_left - b.days_left);
   if (low.length) {
     signals.push({
       topic: 'STOCK_LOW', subject: low.map((p) => p.id).sort().join(','), level: 'INSIGHT',

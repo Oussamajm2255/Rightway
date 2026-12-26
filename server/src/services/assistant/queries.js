@@ -18,6 +18,7 @@ function findCommercials() {
   );
 }
 
+const STILL_SELLS = 10; // units sold in 30 days: from there, running out of a product costs sales
 const ALMOST_EMPTY = 1; // units: nothing left to load
 
 /** For each product, how many of the last 30 evenings the depot had nothing left, and since when it is empty now. */
@@ -388,6 +389,7 @@ function findEvents({ user_id, from, to, search = null }) {
 }
 
 module.exports = {
+  STILL_SELLS,
   LATE_AFTER_DAYS, SALES_GROUPS, EXPENSE_GROUPS,
   findCommercials, findStock, findSales, findLivraisons, findLateLivraisons, findLivraison, findPerformance, findStockMovements,
   findExpenseTotals, findExpenseItems, findExpenseKinds, findUnrecordedSalaries, findBasics, findExpenses, findFuel, findFixedCharges, findPending, findClients, findUsers, findEvents,
