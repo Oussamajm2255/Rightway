@@ -151,10 +151,11 @@ const TOOLS = [
     parameters: {
       ventes_pour_cent: { type: 'number', minimum: -100, maximum: 500, description: 'Variation des ventes en %, par exemple 10 ou -15' },
       depenses_en_moins: { type: 'number', minimum: 0, maximum: 1_000_000, description: 'Dépenses évitées dans le mois, en DT' },
-      depenses_en_plus: { type: 'number', minimum: 0, maximum: 1_000_000, description: 'Dépenses ajoutées dans le mois, en DT' },
+      depenses_en_plus: { type: 'number', minimum: 0, maximum: 1_000_000, description: 'Dépenses ajoutées dans le mois, en DT ; pour une embauche, son salaire' },
+      nouveau_vendeur_comme: { type: 'string', description: 'Pour une embauche : nom du commercial actuel dont le nouveau aurait les ventes' },
     },
     label: (args) => (Object.values(args).some(Boolean) ? 'Simulation du mois prochain' : 'Estimation du mois prochain'),
-    run: (args) => simulateNextMonth(args),
+    run: async ({ nouveau_vendeur_comme, ...changes }) => simulateNextMonth({ ...changes, sells_like: await commercialId(nouveau_vendeur_comme) }),
   },
   {
     name: 'ventes',

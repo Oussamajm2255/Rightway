@@ -1,4 +1,5 @@
 const benefitModel = require('../../models/benefit');
+const { COMMISSION_RATE } = require('../../models/livraison');
 const queries = require('./queries');
 const { day, money } = require('./format');
 
@@ -104,9 +105,9 @@ const NEW_DAYS = 15; // too recent to be judged on what they sold so far
 
 /**
  * Next month, with today's team and scheduled expenses at the pace of the last 30 full days, then with what the director thinks of changing.
- * What people who left used to sell is not counted.
+ * What people who left used to sell is not counted. A new seller is on a salary (given in the added expenses) and sells like someone of the team.
  */
-async function simulateNextMonth({ ventes_pour_cent = 0, depenses_en_moins = 0, depenses_en_plus = 0 } = {}, now = new Date()) {
+async function simulateNextMonth({ ventes_pour_cent = 0, depenses_en_moins = 0, depenses_en_plus = 0, sells_like = null } = {}, now = new Date()) {
   const today = day(now);
   const first = day(new Date(`${lastDayOf(today.slice(0, 7))}T12:00:00Z`), -1);
   const last = lastDayOf(first.slice(0, 7));
@@ -118,7 +119,8 @@ async function simulateNextMonth({ ventes_pour_cent = 0, depenses_en_moins = 0, 
   const days = sellingDays(first, last);
   const monthDays = Number(last.slice(8));
   const active = team.filter((c) => c.is_active && c.role === 'COMMERCIAL');
-  const atPace = (key) => active.reduce((total, c) => total + (c[key] / Math.max(1, sellingDays(c.since > past.from ? c.since : past.from, past.to))) * days, 0);
+  const atPace = (c, key) => (c[key] / Math.max(1, sellingDays(c.since > past.from ? c.since : past.from, past.to))) * days;
+  const teamAtPace = (key, list = active) => list.reduce((total, c) => total + atPace(c, key), 0);
 
   const scheduled = charges.map((c) => {
     let times = 0;
@@ -126,34 +128,37 @@ async function simulateNextMonth({ ventes_pour_cent = 0, depenses_en_moins = 0, 
     return { description: c.description || c.category, montant: c.amount, fois: times, total: money(c.amount * times) };
   }).filter((c) => c.fois > 0);
 
-  const revenue = atPace('revenue');
-  const margin = atPace('margin');
-  const commissionRate = Number(soFar.ca_total) > 0 ? soFar.commission_total / soFar.ca_total : 0;
+  const revenue = teamAtPace('revenue');
+  const margin = teamAtPace('margin');
+  const commissions = teamAtPace('revenue', active.filter((c) => c.remuneration_type === 'COMMISSION')) * COMMISSION_RATE;
+  const model = sells_like && team.find((c) => c.id === sells_like);
+  const recruit = model ? { revenue: atPace(model, 'revenue'), margin: atPace(model, 'margin') } : { revenue: 0, margin: 0 };
   const costs = {
     charges_programmees: scheduled.reduce((total, c) => total + c.total, 0), salaires: salaries.reduce((total, s) => total + s.salary, 0),
     autres_depenses: (spent.others / 30) * monthDays, ecarts: (Number(soFar.ecart_total) / 30) * monthDays,
   };
   const fixed = Object.values(costs).reduce((total, cost) => total + cost, 0);
-  const result = (factor, change) => {
-    const lines = { chiffre_affaires: revenue * factor, benefice_brut: margin * factor, commissions: revenue * factor * commissionRate, ...costs, ...(change ? { changement_des_depenses: change } : {}) };
+  const result = (factor, change, added) => {
+    const lines = { chiffre_affaires: revenue * factor + added.revenue, benefice_brut: margin * factor + added.margin, commissions: commissions * factor, ...costs, ...(change ? { changement_des_depenses: change } : {}) };
     return { ...Object.fromEntries(Object.entries(lines).map(([key, value]) => [key, Math.round(value)])), benefice_net: Math.round(lines.benefice_brut - lines.commissions - fixed - change) };
   };
 
   const change = depenses_en_plus - depenses_en_moins;
-  const isChanged = Boolean(ventes_pour_cent || change);
-  const before = result(1, 0);
-  const after = isChanged ? result(1 + ventes_pour_cent / 100, change) : undefined;
-  const kept = revenue > 0 ? margin / revenue - commissionRate : 0;
+  const isChanged = Boolean(ventes_pour_cent || change || model);
+  const before = result(1, 0, { revenue: 0, margin: 0 });
+  const after = isChanged ? result(1 + ventes_pour_cent / 100, change, recruit) : undefined;
+  const kept = revenue > 0 ? (margin - commissions) / revenue : 0;
   const needed = kept > 0 ? (fixed + change) / kept : null;
   return {
     mois: `${first} → ${last}`, jours_de_vente: `${days} (du lundi au samedi)`,
+    nouveau_vendeur: model ? { vend_comme: model.name, ventes_du_mois: Math.round(recruit.revenue), benefice_brut: Math.round(recruit.margin), non_compte: 'sa voiture et son gazoil, sauf s\'ils sont dans les dépenses ajoutées' } : undefined,
     sans_rien_changer: before, avec_les_changements: after, gain_du_changement: after && after.benefice_net - before.benefice_net,
     pour_ne_pas_perdre_d_argent: needed === null ? undefined : {
       ventes_du_mois: Math.round(needed), ventes_par_jour: Math.round(needed / days), ventes_par_jour_au_rythme_actuel: Math.round(revenue / days),
     },
     detail_des_charges_programmees: scheduled, detail_des_salaires: salaries.map((s) => ({ nom: s.name, montant: s.salary })),
     arrives_depuis_peu: active.filter((c) => c.since > day(now, NEW_DAYS)).map((c) => c.name),
-    a_savoir: 'Équipe et charges d\'aujourd\'hui, ventes au rythme des 30 derniers jours. Les ventes de ceux qui sont partis ne sont pas comptées ; celles des nouveaux arrivés sont sans doute sous-estimées. Les autres dépenses des 30 derniers jours sont reprises telles quelles, même exceptionnelles.',
+    a_savoir: 'Équipe et charges d\'aujourd\'hui, ventes au rythme des 30 derniers jours. Les ventes de ceux qui sont partis ne sont pas comptées ; celles des nouveaux arrivés sont sans doute sous-estimées. Les autres dépenses des 30 derniers jours sont reprises telles quelles, même exceptionnelles. L\'application n\'indique pas à quel véhicule correspond chaque location.',
   };
 }
 
