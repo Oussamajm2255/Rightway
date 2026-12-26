@@ -26,7 +26,7 @@ async function build() {
   return {
     maintenant: new Date().toLocaleString('fr-FR', { timeZone: TIME_ZONE, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
     premieres_donnees_le: basics.first_day, magasins_enregistres: basics.stores,
-    mois_en_cours: month.periode, memes_dates_le_mois_d_avant: month.periode_precedente, fin_de_mois: monthEnd,
+    mois_en_cours: month.periode, memes_dates_le_mois_d_avant: month.periode_precedente, pourquoi_ce_mois_est_different: month.pourquoi_ca_change, fin_de_mois: monthEnd,
     derniers_30_jours: recent.periode, les_30_jours_d_avant: recent.periode_precedente,
     depenses_30_jours: expenses.liste.slice(0, 6), stock_au_prix_de_vente: month.stock_aujourdhui_au_prix_de_vente,
     aujourdhui: {
@@ -34,7 +34,7 @@ async function build() {
       ca_cloture: closed.total.chiffre_affaires,
     },
     commerciaux_30_jours: everyone.map((c) => ({
-      nom: c.commercial, compte: c.compte === 'actif' ? undefined : c.compte, arrive_le: c.compte_cree_le, derniere_tournee_le: c.derniere_tournee_le?.slice(0, 10), plaque: c.plaque_du_vehicule, ca: c.chiffre_affaires, ca_30_jours_d_avant: revenueBefore.get(c.commercial) || 0, livraisons: c.livraisons_cloturees, taux_vendu_pct: c.taux_vendu_pct, reste_apres_salaire_et_frais: c.reste_apres_salaire_et_frais, ouvertes: c.livraisons_ouvertes, ecarts_non_payes: c.ecarts_non_payes || undefined,
+      nom: c.commercial, compte: c.compte === 'actif' ? undefined : c.compte, arrive_le: c.compte_cree_le, derniere_tournee_le: c.derniere_tournee_le?.slice(0, 10), plaque: c.plaque_du_vehicule, ca_30_derniers_jours: c.chiffre_affaires, ca_30_jours_d_avant: revenueBefore.get(c.commercial) || 0, livraisons: c.livraisons_cloturees, taux_vendu_pct: c.taux_vendu_pct, reste_30_jours_apres_salaire_et_frais: c.reste_apres_salaire_et_frais, ouvertes: c.livraisons_ouvertes, ecarts_non_payes: c.ecarts_non_payes || undefined,
     })),
     controles_30_jours: {
       ecarts_de_caisse: recent.periode.ecarts,
