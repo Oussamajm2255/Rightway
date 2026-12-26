@@ -2,6 +2,7 @@ const queries = require('./queries');
 const { money, percent } = require('./format');
 
 const PRODUCTS = 6;
+const HIDDEN_POINTS = 5;
 
 const sum = (list, key) => list.reduce((total, row) => total + row[key], 0);
 
@@ -22,9 +23,11 @@ function sideBySide(now, before, kind, key) {
 async function explainChange(now, before) {
   if (!before.chiffre_affaires) return undefined;
   const read = (group) => Promise.all([now, before].map((p) => queries.findSales({ from: p.du, to: p.au, group })));
-  const [products, people, expenses] = await Promise.all([
+  const [users, products, people, expenses] = await Promise.all([
+    queries.findUsers(),
     read('produit'), read('commercial'), Promise.all([now, before].map((p) => queries.findExpenseTotals({ from: p.du, to: p.au, group: 'categorie' }))),
   ]);
+  const gone = new Set(users.filter((u) => !u.is_active).map((u) => u.name));
   const usualMargin = before.benefice_brut / before.chiffre_affaires;
   const fromSales = (now.chiffre_affaires - before.chiffre_affaires) * usualMargin;
   const aboveUsual = (list, label) => list.filter((p) => p.label === label).reduce((total, p) => total + p.margin - p.revenue * usualMargin, 0);
@@ -34,14 +37,21 @@ async function explainChange(now, before) {
     effet_sur_la_marge: Math.round(aboveUsual(products[0], p.produit) - aboveUsual(products[1], p.produit)),
   }));
   const others = all.slice(PRODUCTS);
+  const change = percent(now.chiffre_affaires - before.chiffre_affaires, before.chiffre_affaires);
+  // One product that takes off can hide the fall of all the others
+  const best = all.reduce((a, b) => (b.difference > a.difference ? b : a));
+  const rest = { avant: money(before.chiffre_affaires - best.avant), maintenant: money(now.chiffre_affaires - best.maintenant) };
+  const restChange = rest.avant > 0 ? percent(rest.maintenant - rest.avant, rest.avant) : change;
   return {
+    ventes_variation_pct: change,
+    tendance_cachee: change - restChange >= HIDDEN_POINTS ? { produit_qui_a_decolle: best.produit, ventes_de_tout_le_reste: { ...rest, variation_pct: restChange } } : undefined,
     difference_de_benefice_net: money(now.benefice_net - before.benefice_net),
     causes: {
       plus_ou_moins_de_ventes: money(fromSales),
       marge_plus_ou_moins_forte: money(now.benefice_brut - before.benefice_brut - fromSales),
       commissions: money(before.commissions - now.commissions), depenses: money(before.prelevements - now.prelevements), ecarts: money(before.ecarts - now.ecarts),
     },
-    ventes_par_commercial: sideBySide(...people, 'commercial', 'revenue'),
+    ventes_par_commercial: sideBySide(...people, 'commercial', 'revenue').map((p) => (gone.has(p.commercial) ? { ...p, compte: 'désactivé' } : p)),
     ventes_par_produit: [...all.slice(0, PRODUCTS), ...(others.length ? [{
       produit: `Les ${others.length} autres`, avant: money(sum(others, 'avant')), maintenant: money(sum(others, 'maintenant')),
       difference: money(sum(others, 'difference')), effet_sur_la_marge: sum(others, 'effet_sur_la_marge'),

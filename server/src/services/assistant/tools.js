@@ -471,6 +471,41 @@ const TOOLS = [
     },
   },
   {
+    name: 'carburant',
+    description: `Gazoil payé sur une période, rapproché des kilomètres du GPS : montant, km et coût aux 100 km de chaque véhicule. À utiliser pour toute question de gazoil ou de consommation. ${MAX_VEHICLE_DAYS} jours au plus.`,
+    parameters: PERIOD,
+    label: (args) => label('Gazoil et kilomètres', args),
+    async run(args) {
+      const period = readPeriod(args, { max: MAX_VEHICLE_DAYS });
+      const [fuel, days] = await Promise.all([queries.findFuel(period), findDays(period)]);
+      const cars = new Map();
+      for (const { vehicle, day: { totals } } of days) {
+        const car = cars.get(vehicle.id) || { ...vehicle, metres: 0, plate: vehicle.name.replace(/\s/g, '').toUpperCase().match(/\d+TU\d+/)?.[0] };
+        cars.set(vehicle.id, { ...car, metres: car.metres + totals.distance_m });
+      }
+      // The driver chosen on the Véhicules page comes first; the plate of the account is for those who drove before
+      const list = [...cars.values()];
+      const carOf = (f) => (f.user_id && list.find((c) => c.driver_id === f.user_id)) || (f.plate && list.find((c) => c.plate === f.plate));
+      const vehicules = list.map((car) => {
+        const paid = fuel.filter((f) => carOf(f) === car);
+        const amount = paid.reduce((sum, f) => sum + f.amount, 0);
+        const km = Math.round(car.metres / 1000);
+        return {
+          vehicule: car.name, conducteur: car.driver_name || undefined, km, gazoil: money(amount), DT_aux_100_km: amount && km ? Math.round((amount / km) * 1000) / 10 : undefined,
+          paye_pour: paid.map((f) => ({ personne: f.name, gazoil: money(f.amount), exemples: f.examples })),
+        };
+      }).sort((a, b) => (b.DT_aux_100_km || 0) - (a.DT_aux_100_km || 0));
+      const usual = vehicules.map((v) => v.DT_aux_100_km).filter(Boolean);
+      const median = usual[Math.floor(usual.length / 2)];
+      return {
+        du: period.from, au: period.to, gazoil_total: money(fuel.reduce((sum, f) => sum + f.amount, 0)),
+        vehicules: vehicules.map((v) => ({ ...v, a_verifier: v.DT_aux_100_km > 2 * median ? 'trop élevé pour une vraie consommation : des pleins ont sans doute servi à une autre voiture. Compare les trajets écrits dans les exemples avec le GPS ; n\'accuse personne' : undefined })),
+        voiture_inconnue: fuel.filter((f) => !carOf(f)).map((f) => ({ personne: f.name, gazoil: money(f.amount), operations: f.count, exemples: f.examples })),
+        a_savoir: 'L\'application n\'enregistre ni la voiture ni les litres de chaque plein : le gazoil est rattaché à la voiture dont la personne est le conducteur, sinon à la plaque de son compte. C\'est une indication, pas une preuve. Dis ce qui est dans voiture_inconnue sans l\'attribuer à un véhicule. Pour une vraie consommation : écrire la plaque et le kilométrage dans la description de chaque plein.',
+      };
+    },
+  },
+  {
     name: 'arrets_frequents',
     description: 'Les endroits où un véhicule s\'arrête souvent et longtemps : nombre de jours, durée, heures habituelles, nom du lieu. Signale le stationnement de nuit, les endroits communs à plusieurs véhicules (souvent le dépôt) et les magasins enregistrés. Le conducteur est celui d\'aujourd\'hui, pas forcément celui de l\'époque.',
     parameters: { ...PERIOD, du: date('Premier jour ; par défaut il y a 14 jours'), vehicule: { type: 'string', description: 'Nom du véhicule ou du conducteur' }, minutes_minimum: { type: 'integer', description: 'Durée minimale d\'un arrêt ; par défaut 30' } },

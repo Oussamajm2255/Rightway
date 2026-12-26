@@ -285,6 +285,17 @@ function findExpenses({ from, to, status = 'VALIDE', search = null }) {
   );
 }
 
+/** Fuel, by whoever it was paid for. The car is not recorded: plate is the one of a commercial's account. */
+function findFuel({ from, to }) {
+  return query(
+    `SELECT p.commercial_id AS user_id, COALESCE(${COMMERCIAL_NAME}, 'Entreprise') AS name, CASE WHEN u.role = 'COMMERCIAL' THEN UPPER(REGEXP_REPLACE(u.vehicle_plate, '\\s', '', 'g')) END AS plate,
+            SUM(p.amount)::float8 AS amount, COUNT(*)::int AS count, (ARRAY_AGG(p.description ORDER BY p.amount DESC))[1:4] AS examples ${EXPENSES}
+       AND p.description || ' ' || c.name ~* 'ga[sz].{0,2}il|carburant|essence|mazout'
+     GROUP BY 1, 2, 3 ORDER BY amount DESC`,
+    [from, to, 'VALIDE', null]
+  );
+}
+
 function findFixedCharges() {
   return query(
     `SELECT r.amount::float8 AS amount, r.description, r.frequency, r.generation_days AS days, r.generation_day AS day,
@@ -379,5 +390,5 @@ function findEvents({ user_id, from, to, search = null }) {
 module.exports = {
   LATE_AFTER_DAYS, SALES_GROUPS, EXPENSE_GROUPS,
   findCommercials, findStock, findSales, findLivraisons, findLateLivraisons, findLivraison, findPerformance, findStockMovements,
-  findExpenseTotals, findExpenseItems, findExpenseKinds, findUnrecordedSalaries, findBasics, findExpenses, findFixedCharges, findPending, findClients, findUsers, findEvents,
+  findExpenseTotals, findExpenseItems, findExpenseKinds, findUnrecordedSalaries, findBasics, findExpenses, findFuel, findFixedCharges, findPending, findClients, findUsers, findEvents,
 };

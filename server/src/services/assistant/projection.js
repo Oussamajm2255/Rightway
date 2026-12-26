@@ -15,6 +15,12 @@ function sellingDays(from, to) {
   return count;
 }
 
+/** What each one should sell a day: their part of the need follows what they already sell. */
+const targets = (sellers, neededPerDay) => {
+  const total = sellers.reduce((sum, c) => sum + c.perDay, 0);
+  return sellers.map((c) => ({ commercial: c.name, moyenne_par_jour: Math.round(c.perDay), objectif: Math.round(neededPerDay * (c.perDay / total)) }));
+};
+
 const lastDayOf = (month) => `${month}-${new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate()}`;
 
 /** Whether a scheduled expense falls on that day: the same rule as the nightly job that records it. */
@@ -33,7 +39,7 @@ function fallsOn(charge, date) {
  * The sales that would bring the month to zero, and each commercial's part of them.
  * The part follows what each one already sells: an equal share would ask a newcomer for the same as the best seller.
  */
-function breakEven({ expected, team, first, last, daysInMonth, elapsed }) {
+function breakEven({ expected, team, today, sold, first, last, daysInMonth, elapsed }) {
   const kept = (expected.benefice_brut - expected.commissions) / expected.chiffre_affaires; // what one dinar of sales leaves
   if (!(kept > 0)) return undefined;
   const days = sellingDays(first, last);
@@ -44,14 +50,21 @@ function breakEven({ expected, team, first, last, daysInMonth, elapsed }) {
     const missed = c.since > first ? (Date.parse(c.since) - Date.parse(first)) / DAY_MS : 0;
     return { name: c.name, perDay: (c.revenue / Math.max(1, elapsed - missed)) * daysInMonth / days };
   });
-  const teamPerDay = sellers.reduce((total, c) => total + c.perDay, 0);
+  const daysLeft = sellingDays(today, last);
+  const missing = Math.max(0, needed - sold);
+  const effort = daysLeft ? missing / daysLeft / (expected.chiffre_affaires / days) : Infinity; // 1: today's pace is enough
   return {
+    reste_du_mois: {
+      deja_vendu: Math.round(sold), encore_a_vendre: Math.round(missing), jours_de_vente_restants: daysLeft, par_jour_restant: daysLeft ? Math.round(missing / daysLeft) : undefined,
+      conclusion: effort <= 1 ? 'atteint au rythme actuel' : effort <= 1.4 ? 'possible avec un effort'
+        : 'hors d\'atteinte ce mois-ci par les ventes : dis-le, propose de limiter la perte et donne les objectifs du mois prochain',
+    },
     jours_de_vente_du_mois: `${days} (du lundi au samedi)`,
     ventes_necessaires: { mois: Math.round(needed), par_jour: Math.round(needed / days) },
     ventes_prevues_au_rythme_actuel: { mois: Math.round(expected.chiffre_affaires), par_jour: Math.round(expected.chiffre_affaires / days) },
     reste_par_100_DT_vendus: Math.round(kept * 1000) / 10,
     ventes_en_moins_a_faire_pour_1000_DT_de_depenses_evitees: Math.round(1000 / kept),
-    objectif_par_commercial_et_par_jour: sellers.map((c) => ({ commercial: c.name, moyenne_par_jour_ce_mois: Math.round(c.perDay), objectif: Math.round(needed / days * (c.perDay / teamPerDay)) })),
+    objectif_par_commercial_et_par_jour_sur_un_mois_entier: targets(sellers, needed / days),
     actifs_sans_livraison_cloturee_ce_mois: active.filter((c) => !(c.revenue > 0)).map((c) => c.name),
     vendu_ce_mois_par_des_comptes_desactives: Math.round(team.filter((c) => !c.is_active).reduce((total, c) => total + c.revenue, 0)) || undefined,
   };
@@ -96,7 +109,7 @@ async function projectMonth(now = new Date()) {
     pas_encore_compte: { charges_programmees: toCome, salaires_du_mois: { total: sum(due), detail: due }, en_attente_d_approbation: money(spent.pending) || undefined },
     estimation_fin_de_mois: elapsed < TOO_EARLY_DAYS ? 'Trop tôt dans le mois pour estimer.'
       : { ...Object.fromEntries(Object.entries(expected).map(([key, value]) => [key, Math.round(value)])), benefice_net: Math.round(net) },
-    equilibre: elapsed < TOO_EARLY_DAYS ? undefined : breakEven({ expected, team, first, last, daysInMonth, elapsed }),
+    equilibre: elapsed < TOO_EARLY_DAYS ? undefined : breakEven({ expected, team, today, sold: soFar.ca_total, first, last, daysInMonth, elapsed }),
     a_savoir: 'Le bénéfice affiché en cours de mois est trop beau : les salaires ne s\'enregistrent qu\'au début du mois suivant, datés du dernier jour du mois travaillé. Ventes et autres dépenses sont estimées au même rythme.',
   };
 }
@@ -155,6 +168,7 @@ async function simulateNextMonth({ ventes_pour_cent = 0, depenses_en_moins = 0, 
     sans_rien_changer: before, avec_les_changements: after, gain_du_changement: after && after.benefice_net - before.benefice_net,
     pour_ne_pas_perdre_d_argent: needed === null ? undefined : {
       ventes_du_mois: Math.round(needed), ventes_par_jour: Math.round(needed / days), ventes_par_jour_au_rythme_actuel: Math.round(revenue / days),
+      objectif_par_commercial_et_par_jour: targets(active.filter((c) => c.revenue > 0).map((c) => ({ name: c.name, perDay: atPace(c, 'revenue') / days })), needed / days),
     },
     detail_des_charges_programmees: scheduled, detail_des_salaires: salaries.map((s) => ({ nom: s.name, montant: s.salary })),
     arrives_depuis_peu: active.filter((c) => c.since > day(now, NEW_DAYS)).map((c) => c.name),
