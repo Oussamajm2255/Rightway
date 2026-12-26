@@ -11,12 +11,12 @@ const names = (list, count) => list.slice(0, count).map((p) => p.produit);
 
 async function build() {
   const today = day();
-  const [month, recent, expenses, declared, closed, team, teamBefore, open, late, out, low, asleep, pending, vehicles, monthEnd, nextMonth, basics, removed, cancelled, products] = await Promise.all([
+  const [month, recent, expenses, declared, closed, team, teamBefore, open, late, out, low, asleep, pending, vehicles, monthEnd, nextMonth, teamMonth, toBuy, basics, removed, cancelled, products] = await Promise.all([
     tools.read('bilan', { du: `${today.slice(0, 8)}01` }), tools.read('bilan'), tools.read('prelevements', { par: 'categorie' }), tools.read('ventes', { par: 'commercial', base: 'declaration', du: today }),
     tools.read('ventes', { par: 'total', du: today }), tools.read('commerciaux'),
     tools.read('commerciaux', { du: day(new Date(), 59), au: day(new Date(), 30) }), tools.read('livraisons'), tools.read('livraisons', { en_retard: true }),
     tools.read('stock', { filtre: 'rupture' }), tools.read('stock', { filtre: 'faible', tri: 'jours_restants' }), tools.read('stock', { filtre: 'dormant', tri: 'valeur' }),
-    tools.read('a_traiter'), tools.read('vehicules_en_direct'), tools.read('fin_de_mois'), tools.read('simulation'), queries.findBasics(),
+    tools.read('a_traiter'), tools.read('vehicules_en_direct'), tools.read('fin_de_mois'), tools.read('simulation'), tools.read('commerciaux', { du: `${today.slice(0, 8)}01` }), tools.read('stock', { filtre: 'a_commander' }), queries.findBasics(),
     queries.findStockMovements({ from: day(new Date(), 29), to: today, type: 'AJUSTEMENT' }), tools.read('livraisons', { statut: 'ANNULE', du: day(new Date(), 29) }), queries.findStock(),
   ]);
   const revenueBefore = new Map(teamBefore.liste.map((c) => [c.commercial, c.chiffre_affaires]));
@@ -35,8 +35,15 @@ async function build() {
       ventes_declarees: declared.total, par_commercial: declared.liste.map((c) => ({ nom: c.commercial, vendues: c.vendues, ca: c.chiffre_affaires })),
       ca_cloture: closed.total.chiffre_affaires,
     },
+    // Already in order, so that nobody has to be compared
+    commerciaux_ce_mois_du_moins_au_plus_rentable: teamMonth.liste.filter((c) => c.reste_apres_salaire_et_frais !== undefined)
+      .sort((a, b) => a.reste_apres_salaire_et_frais - b.reste_apres_salaire_et_frais)
+      .map((c) => ({
+        nom: c.commercial, arrive_le: c.compte_cree_le, ca: c.chiffre_affaires, livraisons: c.livraisons_cloturees, reste_apres_salaire_et_frais: c.reste_apres_salaire_et_frais, reste_apres_part_de_location: c.reste_apres_location,
+      })),
+    location_des_voitures_ce_mois: teamMonth.location_des_voitures,
     commerciaux_30_jours: everyone.map((c) => ({
-      nom: c.commercial, compte: c.compte === 'actif' ? undefined : c.compte, arrive_le: c.compte_cree_le, derniere_tournee_le: c.derniere_tournee_le?.slice(0, 10), plaque: c.plaque_du_vehicule, ca_30_derniers_jours: c.chiffre_affaires, ca_30_jours_d_avant: revenueBefore.get(c.commercial) || 0, livraisons: c.livraisons_cloturees, taux_vendu_pct: c.taux_vendu_pct, reste_30_jours_apres_salaire_et_frais: c.reste_apres_salaire_et_frais, ouvertes: c.livraisons_ouvertes, ecarts_non_payes: c.ecarts_non_payes || undefined,
+      nom: c.commercial, compte: c.compte === 'actif' ? undefined : c.compte, arrive_le: c.compte_cree_le, derniere_tournee_le: c.derniere_tournee_le?.slice(0, 10), plaque: c.plaque_du_vehicule, ca_30_derniers_jours: c.chiffre_affaires, ca_30_jours_d_avant: revenueBefore.get(c.commercial) || 0, livraisons: c.livraisons_cloturees, taux_vendu_pct: c.taux_vendu_pct, ouvertes: c.livraisons_ouvertes, ecarts_non_payes: c.ecarts_non_payes || undefined,
     })),
     controles_30_jours: {
       ecarts_de_caisse: recent.periode.ecarts,
@@ -47,10 +54,15 @@ async function build() {
     livraisons_qui_trainent: late.liste.slice(0, 8).map((l) => ({ ref: l.reference, lien: l.lien, commercial: l.commercial, statut: l.statut, jours: l.jours_dans_ce_statut, marchandise: l.marchandise })),
     stock: {
       en_rupture_alors_qu_ils_se_vendent: { nombre: missing.length, principaux: names(missing, 10) },
+      a_racheter_pour_15_jours: {
+        cout_achat: toBuy.commande_totale.cout_achat, unites: toBuy.commande_totale.unites,
+        principaux: [...toBuy.liste].sort((a, b) => b.cout_de_la_commande - a.cout_de_la_commande).slice(0, 5).map((p) => `${p.produit} (${p.categorie}) : ${p.a_commander} pour ${Math.round(p.cout_de_la_commande)} DT`),
+      },
       bientot_epuise: low.liste.slice(0, 10).map((p) => `${p.produit} (${p.au_depot} au dépôt, ${p.jours_restants} j)`),
       dort_depuis_45_jours: names(asleep.liste, 6), valeur_qui_dort: asleep.valeur_au_depot.prix_achat,
     },
     demandes_en_attente: Object.fromEntries(Object.entries(pending).map(([kind, list]) => [kind, list.length]).filter(([, count]) => count)),
+    demandes_a_savoir: 'Une avance ou un prélèvement en attente ne bloque ni tournée ni vente. Un retour en attente empêche seulement de clôturer cette livraison.',
     vehicules: vehicles.liste.map((v) => ({ nom: v.vehicule, conducteur: v.conducteur, etat: v.etat, endroit: v.endroit, magasin: v.magasin })),
   };
 }
