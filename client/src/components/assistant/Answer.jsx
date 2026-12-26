@@ -6,7 +6,9 @@ import { appPath, readChart } from '../../lib/answerParts';
 const AnswerChart = lazy(() => import('./AnswerChart')); // Chart.js only when there is something to draw
 
 const ENTITIES = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" };
-const plain = (text) => text.replace(/&(?:amp|lt|gt|quot|#39);/g, (entity) => ENTITIES[entity]);
+/** Also keeps an amount and its unit on one line: « 2 951 DT » is never cut. */
+const plain = (text) => text.replace(/&(?:amp|lt|gt|quot|#39);/g, (entity) => ENTITIES[entity])
+  .replace(/(\d) (?=\d{3}(?!\d))/g, '$1\u00a0').replace(/(\d) (?=(?:DT|km|%)(?![\p{L}\d]))/gu, '$1\u00a0');
 
 /** Every element is built here, from known kinds: nothing the model writes becomes HTML, a picture or an outside link. */
 function inline(tokens = []) {

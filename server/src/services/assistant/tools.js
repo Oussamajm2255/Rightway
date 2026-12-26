@@ -2,7 +2,7 @@ const benefitModel = require('../../models/benefit');
 const { loadVehicles } = require('../vehicleReport');
 const queries = require('./queries');
 const { recentSignals } = require('./signals');
-const { projectMonth } = require('./projection');
+const { projectMonth, simulateNextMonth } = require('./projection');
 const { findDays, findUsualStops, namePlaces } = require('./vehicles');
 const { day, moment, time, duration, money, percent, placeName } = require('./format');
 
@@ -144,6 +144,17 @@ const TOOLS = [
     parameters: {},
     label: () => 'Estimation de fin de mois',
     run: () => projectMonth(),
+  },
+  {
+    name: 'simulation',
+    description: 'Résultat du mois prochain avec l\'équipe et les charges d\'aujourd\'hui, puis avec un changement : ventes en plus ou en moins, dépenses évitées ou ajoutées (salaire, location, embauche…). À utiliser pour « et le mois prochain ? », « si je rends une voiture », « si je recrute », « si je vends 10 % de plus ». Plusieurs appels en parallèle pour comparer plusieurs cas.',
+    parameters: {
+      ventes_pour_cent: { type: 'number', minimum: -100, maximum: 500, description: 'Variation des ventes en %, par exemple 10 ou -15' },
+      depenses_en_moins: { type: 'number', minimum: 0, maximum: 1_000_000, description: 'Dépenses évitées dans le mois, en DT' },
+      depenses_en_plus: { type: 'number', minimum: 0, maximum: 1_000_000, description: 'Dépenses ajoutées dans le mois, en DT' },
+    },
+    label: (args) => (Object.values(args).some(Boolean) ? 'Simulation du mois prochain' : 'Estimation du mois prochain'),
+    run: (args) => simulateNextMonth(args),
   },
   {
     name: 'ventes',
@@ -484,6 +495,7 @@ function readArguments(tool, text) {
     const value = given[key];
     if (value === undefined || value === null || value === '') continue;
     if (rule.type === 'integer' && !(Number.isInteger(value) && value > 0 && value <= 1000)) throw mistake(`« ${key} » : entier entre 1 et 1000 attendu.`);
+    if (rule.type === 'number' && !(Number.isFinite(value) && value >= rule.minimum && value <= rule.maximum)) throw mistake(`« ${key} » : nombre entre ${rule.minimum} et ${rule.maximum} attendu.`);
     if (rule.type === 'boolean' && typeof value !== 'boolean') throw mistake(`« ${key} » : true ou false attendu.`);
     if (rule.type === 'string' && (typeof value !== 'string' || value.length > 200)) throw mistake(`« ${key} » : texte attendu.`);
     if (rule.enum && !rule.enum.includes(value)) throw mistake(`« ${key} » : une valeur parmi ${rule.enum.join(', ')}.`);

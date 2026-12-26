@@ -7,6 +7,15 @@ const TOO_EARLY_DAYS = 5; // before that, a few sales say nothing about the mont
 
 const noon = (date) => new Date(`${date}T12:00:00Z`);
 
+/** Days from Monday to Saturday, both ends included. */
+function sellingDays(from, to) {
+  let count = 0;
+  for (let t = noon(from).getTime(); t <= noon(to).getTime(); t += DAY_MS) if (new Date(t).getUTCDay() !== 0) count += 1;
+  return count;
+}
+
+const lastDayOf = (month) => `${month}-${new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate()}`;
+
 /** Whether a scheduled expense falls on that day: the same rule as the nightly job that records it. */
 function fallsOn(charge, date) {
   const on = noon(date);
@@ -26,12 +35,7 @@ function fallsOn(charge, date) {
 function breakEven({ expected, team, first, last, daysInMonth, elapsed }) {
   const kept = (expected.benefice_brut - expected.commissions) / expected.chiffre_affaires; // what one dinar of sales leaves
   if (!(kept > 0)) return undefined;
-  const sellingDays = (from) => {
-    let count = 0;
-    for (let t = noon(from).getTime(); t <= noon(last).getTime(); t += DAY_MS) if (new Date(t).getUTCDay() !== 0) count += 1;
-    return count;
-  };
-  const days = sellingDays(first);
+  const days = sellingDays(first, last);
   const needed = (expected.charges_programmees + expected.salaires + expected.autres_depenses + expected.ecarts) / kept;
   // At today's pace, over a full month: whoever arrived during the month has had fewer days to sell
   const active = team.filter((c) => c.is_active && c.role === 'COMMERCIAL');
@@ -46,8 +50,8 @@ function breakEven({ expected, team, first, last, daysInMonth, elapsed }) {
     ventes_prevues_au_rythme_actuel: { mois: Math.round(expected.chiffre_affaires), par_jour: Math.round(expected.chiffre_affaires / days) },
     reste_par_100_DT_vendus: Math.round(kept * 1000) / 10,
     ventes_en_moins_a_faire_pour_1000_DT_de_depenses_evitees: Math.round(1000 / kept),
-    objectif_par_commercial_et_par_jour: sellers.map((c) => ({ commercial: c.name, vend_aujourdhui: Math.round(c.perDay), objectif: Math.round(needed / days * (c.perDay / teamPerDay)) })),
-    sans_vente_cloturee_ce_mois: active.filter((c) => !(c.revenue > 0)).map((c) => c.name),
+    objectif_par_commercial_et_par_jour: sellers.map((c) => ({ commercial: c.name, moyenne_par_jour_ce_mois: Math.round(c.perDay), objectif: Math.round(needed / days * (c.perDay / teamPerDay)) })),
+    actifs_sans_livraison_cloturee_ce_mois: active.filter((c) => !(c.revenue > 0)).map((c) => c.name),
     vendu_ce_mois_par_des_comptes_desactives: Math.round(team.filter((c) => !c.is_active).reduce((total, c) => total + c.revenue, 0)) || undefined,
   };
 }
@@ -59,8 +63,8 @@ function breakEven({ expected, team, first, last, daysInMonth, elapsed }) {
 async function projectMonth(now = new Date()) {
   const today = day(now);
   const first = `${today.slice(0, 8)}01`;
-  const daysInMonth = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 0)).getUTCDate();
-  const last = `${today.slice(0, 8)}${daysInMonth}`;
+  const last = lastDayOf(today.slice(0, 7));
+  const daysInMonth = Number(last.slice(8));
   const elapsed = Math.max(1, (now - Date.parse(`${first}T00:00:00+01:00`)) / DAY_MS);
   const [soFar, spent, charges, salaries, team] = await Promise.all([
     benefitModel.getGlobalBenefits({ date_from: first, date_to: last }), queries.findExpenseKinds({ from: first, to: last }),
@@ -96,4 +100,61 @@ async function projectMonth(now = new Date()) {
   };
 }
 
-module.exports = { projectMonth, fallsOn };
+const NEW_DAYS = 15; // too recent to be judged on what they sold so far
+
+/**
+ * Next month, with today's team and scheduled expenses at the pace of the last 30 full days, then with what the director thinks of changing.
+ * What people who left used to sell is not counted.
+ */
+async function simulateNextMonth({ ventes_pour_cent = 0, depenses_en_moins = 0, depenses_en_plus = 0 } = {}, now = new Date()) {
+  const today = day(now);
+  const first = day(new Date(`${lastDayOf(today.slice(0, 7))}T12:00:00Z`), -1);
+  const last = lastDayOf(first.slice(0, 7));
+  const past = { from: day(now, 30), to: day(now, 1) };
+  const [soFar, spent, charges, salaries, team] = await Promise.all([
+    benefitModel.getGlobalBenefits({ date_from: past.from, date_to: past.to }), queries.findExpenseKinds(past),
+    queries.findFixedCharges(), queries.findUnrecordedSalaries({ from: first, to: last }), queries.findPerformance(past),
+  ]);
+  const days = sellingDays(first, last);
+  const monthDays = Number(last.slice(8));
+  const active = team.filter((c) => c.is_active && c.role === 'COMMERCIAL');
+  const atPace = (key) => active.reduce((total, c) => total + (c[key] / Math.max(1, sellingDays(c.since > past.from ? c.since : past.from, past.to))) * days, 0);
+
+  const scheduled = charges.map((c) => {
+    let times = 0;
+    for (let d = 1; d <= monthDays; d += 1) if (fallsOn(c, `${first.slice(0, 8)}${String(d).padStart(2, '0')}`)) times += 1;
+    return { description: c.description || c.category, montant: c.amount, fois: times, total: money(c.amount * times) };
+  }).filter((c) => c.fois > 0);
+
+  const revenue = atPace('revenue');
+  const margin = atPace('margin');
+  const commissionRate = Number(soFar.ca_total) > 0 ? soFar.commission_total / soFar.ca_total : 0;
+  const costs = {
+    charges_programmees: scheduled.reduce((total, c) => total + c.total, 0), salaires: salaries.reduce((total, s) => total + s.salary, 0),
+    autres_depenses: (spent.others / 30) * monthDays, ecarts: (Number(soFar.ecart_total) / 30) * monthDays,
+  };
+  const fixed = Object.values(costs).reduce((total, cost) => total + cost, 0);
+  const result = (factor, change) => {
+    const lines = { chiffre_affaires: revenue * factor, benefice_brut: margin * factor, commissions: revenue * factor * commissionRate, ...costs, ...(change ? { changement_des_depenses: change } : {}) };
+    return { ...Object.fromEntries(Object.entries(lines).map(([key, value]) => [key, Math.round(value)])), benefice_net: Math.round(lines.benefice_brut - lines.commissions - fixed - change) };
+  };
+
+  const change = depenses_en_plus - depenses_en_moins;
+  const isChanged = Boolean(ventes_pour_cent || change);
+  const before = result(1, 0);
+  const after = isChanged ? result(1 + ventes_pour_cent / 100, change) : undefined;
+  const kept = revenue > 0 ? margin / revenue - commissionRate : 0;
+  const needed = kept > 0 ? (fixed + change) / kept : null;
+  return {
+    mois: `${first} → ${last}`, jours_de_vente: `${days} (du lundi au samedi)`,
+    sans_rien_changer: before, avec_les_changements: after, gain_du_changement: after && after.benefice_net - before.benefice_net,
+    pour_ne_pas_perdre_d_argent: needed === null ? undefined : {
+      ventes_du_mois: Math.round(needed), ventes_par_jour: Math.round(needed / days), ventes_par_jour_au_rythme_actuel: Math.round(revenue / days),
+    },
+    detail_des_charges_programmees: scheduled, detail_des_salaires: salaries.map((s) => ({ nom: s.name, montant: s.salary })),
+    arrives_depuis_peu: active.filter((c) => c.since > day(now, NEW_DAYS)).map((c) => c.name),
+    a_savoir: 'Équipe et charges d\'aujourd\'hui, ventes au rythme des 30 derniers jours. Les ventes de ceux qui sont partis ne sont pas comptées ; celles des nouveaux arrivés sont sans doute sous-estimées. Les autres dépenses des 30 derniers jours sont reprises telles quelles, même exceptionnelles.',
+  };
+}
+
+module.exports = { projectMonth, simulateNextMonth, fallsOn };

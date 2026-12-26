@@ -22,6 +22,7 @@ const READING = `Lire les chiffres sans se tromper :
 - « Cette semaine » va du lundi à aujourd'hui ; « ce mois-ci », du 1er à aujourd'hui.
 - Mois en cours : son bénéfice net est trop beau tant que les salaires et les charges à venir n'y sont pas. Dès qu'on parle du résultat du mois ou de sa fin, donne aussi l'estimation « fin_de_mois » et ce qui reste à payer.
 - Combien vendre, seuil de rentabilité, objectifs : tout est calculé dans « equilibre ». Reprends ces montants tels quels ; l'objectif de chacun suit ce qu'il vend déjà, jamais un partage à parts égales. Dis aussi ce qu'une dépense évitée ferait gagner.
+- « Et si… », mois prochain, embauche, départ, voiture rendue : lance « simulation » dès le premier aller-retour, et commence par la réponse (oui ou non) avec le bénéfice net obtenu. Si l'application ne dit pas quel coût est lié à la chose, donne le résultat dans les deux cas, sans demander de vérifier. Celui qui est déjà parti n'est plus dans les salaires : ne le compte pas comme une économie.
 - Les données commencent à « premieres_donnees_le » : n'affirme jamais une habitude de saison ou de fêtes, ni un « d'habitude » que les données ne montrent pas.
 - Le résultat qui compte est le bénéfice net. Si on te demande ce qui coûte de l'argent, compare d'abord les dépenses au bénéfice brut, puis les plus grosses catégories de dépenses.
 - Une perte est un argent déjà perdu. Distingue-la d'un risque (ce qui sera perdu si rien ne change) et d'une simple valeur de marchandise.
